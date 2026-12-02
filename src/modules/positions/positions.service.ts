@@ -1463,6 +1463,19 @@ export class PositionsService {
                 .normalize('NFD')
                 .replace(/[\u0300-\u036f]/g, '');
 
+        // Equivalencias de texto en el Excel hacia descripciones de CatTipoPuesto
+        const equivalenciaClasificacionExcel: Record<string, string> = {
+            'DIRECTIVO / C-LEVEL': 'DIRECTIVO / C-LEVEL',
+            'DIRECTIVO': 'DIRECTIVO / C-LEVEL',
+            'C-LEVEL': 'DIRECTIVO / C-LEVEL',
+            'GERENCIAL': 'GERENCIAL',
+            'EJECUTIVO': 'DIRECTIVO / C-LEVEL',
+            'ANALISTA / ADMINISTRATIVO': 'ANALISTA / ADMINISTRATIVO',
+            'ADMINISTRATIVO': 'ANALISTA / ADMINISTRATIVO',
+            'ANALISTA': 'ANALISTA / ADMINISTRATIVO',
+            'OPERATIVO': 'OPERATIVO',
+        };
+
         const areaMap = new Map<string, number>();
         catalogs.areas.forEach(a => {
             if (a.Descripcion) areaMap.set(normalize(a.Descripcion), a.idArea);
@@ -1599,35 +1612,40 @@ export class PositionsService {
                 continue;
             }
 
+            const rawTipoNormalizado = normalize(rawTipo);
+            const descripcionEquivalente = equivalenciaClasificacionExcel[rawTipoNormalizado];
+
             // Validar catálogos obligatorios
             const idArea = areaMap.get(normalize(rawArea));
-            const idTipoPuesto = tipoPuestoMap.get(normalize(rawTipo));
+            const idTipoPuesto =
+                tipoPuestoMap.get(rawTipoNormalizado) ??
+                (descripcionEquivalente ? tipoPuestoMap.get(normalize(descripcionEquivalente)) : undefined);
             const idModalidad = modalidadMap.get(normalize(rawMod));
 
-            if (!idArea) {
+            if (idArea === undefined) {
                 errors.push({ row: r, error: `[Puesto ${nombrePuesto}]: El área "${rawArea}" no existe en el sistema para esta empresa.` });
                 continue;
             }
-            if (!idTipoPuesto) {
+            if (idTipoPuesto === undefined) {
                 errors.push({ row: r, error: `[Puesto ${nombrePuesto}]: El tipo de puesto "${rawTipo}" no es válido.` });
                 continue;
             }
-            if (!idModalidad) {
+            if (idModalidad === undefined) {
                 errors.push({ row: r, error: `[Puesto ${nombrePuesto}]: La modalidad "${rawMod}" no es válida.` });
                 continue;
             }
 
             // Validar catálogos opcionales
-            const idTipoContratacion = contratacionMap.get(normalize(row.getCell(5).text)) || null;
-            const idNivelEstudios = escolaridadMap.get(normalize(row.getCell(6).text)) || null;
-            const idNivelSalario = salaryMap.get(normalize(row.getCell(7).text)) || null;
+            const idTipoContratacion = contratacionMap.get(normalize(row.getCell(5).text)) ?? null;
+            const idNivelEstudios = escolaridadMap.get(normalize(row.getCell(6).text)) ?? null;
+            const idNivelSalario = salaryMap.get(normalize(row.getCell(7).text)) ?? null;
 
             // Resolución dinámica de jefe inmediato en cascada
             const rawJefe = row.getCell(8).text?.replace(/["']/g, '').trim();
             let idJefeInmediato: number | null = null;
             if (rawJefe) {
-                idJefeInmediato = jefeMap.get(normalize(rawJefe)) || null;
-                if (!idJefeInmediato) {
+                idJefeInmediato = jefeMap.get(normalize(rawJefe)) ?? null;
+                if (idJefeInmediato === null) {
                     errors.push({
                         row: r,
                         error: `[Puesto ${nombrePuesto}]: El jefe inmediato "${rawJefe}" no se encontró (debe capturarse en una fila superior o existir previamente).`,

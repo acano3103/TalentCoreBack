@@ -57,8 +57,9 @@ export async function asegurarTipoPersonal(
     }
 }
 
+
 /**
- * El id que mande el cliente se ignora: la clasificación del puesto decide el tipo de personal.
+ * Resuelve el idTipoPersonal del tenant a partir del idTipoPuesto del puesto.
  */
 export async function tipoPersonalDesdeClasificacion(
     tx: TxClasificacionPuesto,
@@ -77,6 +78,7 @@ export async function tipoPersonalDesdeClasificacion(
         where: { idTipoPuesto },
         select: { Descripcion: true, Activo: true },
     });
+
     if (!clasificacion) {
         throw errorComms(
             HttpStatus.BAD_REQUEST,
@@ -84,6 +86,7 @@ export async function tipoPersonalDesdeClasificacion(
             'La clasificación del puesto no existe.',
         );
     }
+
     if (clasificacion.Activo === false) {
         throw errorComms(
             HttpStatus.BAD_REQUEST,
@@ -106,6 +109,7 @@ export async function tipoPersonalDesdeClasificacion(
         where: { idTenant, Codigo: codigo, Activo: true },
         select: { idTipoPersonal: true },
     });
+
     if (!tipo) {
         throw errorComms(
             HttpStatus.BAD_REQUEST,
@@ -113,6 +117,7 @@ export async function tipoPersonalDesdeClasificacion(
             `No hay un tipo de personal activo con código ${codigo} en esta organización.`,
         );
     }
+
     return tipo.idTipoPersonal;
 }
 
