@@ -1,4 +1,13 @@
 // attendance-config.interface.ts
+
+// Días por clave (sin acentos); la semana dura 7 días a partir del día de inicio
+export const DIAS_SEMANA = ['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO', 'DOMINGO'] as const;
+export type DiaSemanaClave = (typeof DIAS_SEMANA)[number];
+
+export function diaFinDeSemana(diaInicio: DiaSemanaClave): DiaSemanaClave {
+    return DIAS_SEMANA[(DIAS_SEMANA.indexOf(diaInicio) + 6) % 7];
+}
+
 export interface AttendanceModuleConfig {
     tolerancia: {
         minutosToleranciaEntrada: number;
@@ -43,7 +52,15 @@ export interface AttendanceModuleConfig {
         /** Sin latido dentro de esta ventana, el kiosco pasa a SIN_CONEXION. */
         minutosSinLatidoParaOffline: number;
     };
+    /** Semana laboral de la empresa consultada (se guarda por empresa en semanaLaboral). */
+    semana: {
+        diaInicio: DiaSemanaClave;
+        diaFin: DiaSemanaClave;
+    };
 }
+
+/** Lo que se guarda en el JSON: el día de inicio de cada empresa del tenant, por idEmpresa. */
+export type SemanaLaboralPorEmpresa = Record<string, { diaInicio: DiaSemanaClave }>;
 
 export const DEFAULT_ATTENDANCE_CONFIG: AttendanceModuleConfig = {
     tolerancia: {
@@ -77,5 +94,9 @@ export const DEFAULT_ATTENDANCE_CONFIG: AttendanceModuleConfig = {
         horasOfflineParaBandera: 24,
         porcentajeMuestreo: 0,
         minutosSinLatidoParaOffline: 15,
+    },
+    semana: {
+        diaInicio: 'LUNES',
+        diaFin: 'DOMINGO',
     },
 };

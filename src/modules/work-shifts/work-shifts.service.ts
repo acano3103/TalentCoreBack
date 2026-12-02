@@ -2,12 +2,22 @@ import { BadRequestException, Injectable, InternalServerErrorException, NotFound
 import { ActiveUserDto } from '../auth/dto/active-user.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { Prisma } from 'generated/prisma/client';
+import { AttendanceTrackingConfigService } from '../config/attendance-config/attendance-config.service';
+import { DIAS_SEMANA, DiaSemanaClave } from '../config/attendance-config/interfaces/attendance-config.interface';
 
-const DIAS_CLAVE = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+// Nombre del día por getDay() (0 = domingo), igual que HorariosEmpleado.DiaSemana
+const DIAS_POR_GETDAY = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+// getDay() de cada clave de inicio de semana
+const GETDAY_POR_CLAVE: Record<DiaSemanaClave, number> = {
+    DOMINGO: 0, LUNES: 1, MARTES: 2, MIERCOLES: 3, JUEVES: 4, VIERNES: 5, SABADO: 6,
+};
 
 @Injectable()
 export class WorkShiftsService {
-    constructor(private readonly prisma: PrismaService) { }
+    constructor(
+        private readonly prisma: PrismaService,
+        private readonly attendanceConfig: AttendanceTrackingConfigService,
+    ) { }
 
 
 
@@ -31,17 +41,20 @@ export class WorkShiftsService {
 
         const offset = (page - 1) * limit;
 
-        // 1. Calcular rango de fechas de la semana (Lunes a Domingo).
-        const { lunes, domingo, diasSemanaFechas } =
-            this.getWeekRange(startDateStr);
+        // 1. Calcular rango de fechas de la semana según la configuración de la empresa.
+        const { semana } = await this.attendanceConfig.getConfiguracionAsistencia(user.idTenant, companyId);
+        const { inicio, fin, diasSemanaFechas } =
+            this.getWeekRange(startDateStr, semana.diaInicio);
 
-        const anioConsulta = lunes.getFullYear();
-        const fechaInicioStr = this.formatFecha(lunes);
-        const fechaFinStr = this.formatFecha(domingo);
+        const anioConsulta = inicio.getFullYear();
+        const fechaInicioStr = this.formatFecha(inicio);
+        const fechaFinStr = this.formatFecha(fin);
 
         const semanaResponse = {
             inicio: fechaInicioStr,
             fin: fechaFinStr,
+            diaInicio: semana.diaInicio,
+            diaFin: semana.diaFin,
             anio: anioConsulta,
             horasLimiteLegal: 48,
             reformaActiva: false,
@@ -681,8 +694,9 @@ export class WorkShiftsService {
         }
 
         const empId = authUser.Empleados[0].idEmpleado;
-        const { lunes, domingo, diasSemanaFechas } = this.getWeekRange(startDateStr);
-        const anioConsulta = lunes.getFullYear();
+        const { semana } = await this.attendanceConfig.getConfiguracionAsistencia(user.idTenant, companyId);
+        const { inicio, fin, diasSemanaFechas } = this.getWeekRange(startDateStr, semana.diaInicio);
+        const anioConsulta = inicio.getFullYear();
 
         let horasSemanalesLimite = 48.0;
         let isReformaActiva = false;
@@ -716,8 +730,8 @@ export class WorkShiftsService {
             throw new InternalServerErrorException('No se encontró el registro de empleado.');
         }
 
-        const fechaInicioStr = lunes.toISOString().split('T')[0];
-        const fechaFinStr = domingo.toISOString().split('T')[0];
+        const fechaInicioStr = this.formatFecha(inicio);
+        const fechaFinStr = this.formatFecha(fin);
 
         const jornadas = await this.prisma.$queryRaw<any[]>`
             SELECT idJornada, idEmpleado, DATE_FORMAT(fecha, '%Y-%m-%d') as fecha,
@@ -771,6 +785,8 @@ export class WorkShiftsService {
             semana: {
                 inicio: fechaInicioStr,
                 fin: fechaFinStr,
+                diaInicio: semana.diaInicio,
+                diaFin: semana.diaFin,
                 anio: anioConsulta,
                 horasLimiteLegal: horasSemanalesLimite,
                 reformaActiva: isReformaActiva,
@@ -956,32 +972,33 @@ export class WorkShiftsService {
     // Helpers
     // -------------------------------
 
-    private getWeekRange(startDateStr?: string) {
+    // Semana de 7 días que contiene la fecha base, empezando en el día configurado
+    private getWeekRange(startDateStr?: string, diaInicio: DiaSemanaClave = 'LUNES') {
         let baseDate = startDateStr ? new Date(`${startDateStr}T00:00:00`) : new Date();
         if (isNaN(baseDate.getTime())) baseDate = new Date();
 
-        const day = baseDate.getDay();
-        const diffToMonday = (day === 0 ? -6 : 1) - day;
+        const inicioGetDay = GETDAY_POR_CLAVE[DIAS_SEMANA.includes(diaInicio) ? diaInicio : 'LUNES'];
+        const retroceso = (baseDate.getDay() - inicioGetDay + 7) % 7;
 
-        const lunes = new Date(baseDate);
-        lunes.setDate(baseDate.getDate() + diffToMonday);
-        lunes.setHours(0, 0, 0, 0);
+        const inicio = new Date(baseDate);
+        inicio.setDate(baseDate.getDate() - retroceso);
+        inicio.setHours(0, 0, 0, 0);
 
-        const domingo = new Date(lunes);
-        domingo.setDate(lunes.getDate() + 6);
-        domingo.setHours(23, 59, 59, 999);
+        const fin = new Date(inicio);
+        fin.setDate(inicio.getDate() + 6);
+        fin.setHours(23, 59, 59, 999);
 
         const diasSemanaFechas: { fechaStr: string; diaNombre: string }[] = [];
         for (let i = 0; i < 7; i++) {
-            const d = new Date(lunes);
-            d.setDate(lunes.getDate() + i);
+            const d = new Date(inicio);
+            d.setDate(inicio.getDate() + i);
             diasSemanaFechas.push({
-                fechaStr: d.toISOString().split('T')[0],
-                diaNombre: DIAS_CLAVE[i],
+                fechaStr: this.formatFecha(d),
+                diaNombre: DIAS_POR_GETDAY[d.getDay()],
             });
         }
 
-        return { lunes, domingo, diasSemanaFechas };
+        return { inicio, fin, diasSemanaFechas };
     }
 
     // Formatea una fecha como YYYY-MM-DD usando la fecha local.
