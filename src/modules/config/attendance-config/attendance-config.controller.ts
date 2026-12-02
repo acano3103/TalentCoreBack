@@ -6,6 +6,7 @@ import { GetActiveUser } from 'src/modules/auth/decorators/active-user.decorator
 import { ActiveUserDto } from 'src/modules/auth/dto/active-user.dto';
 import { UpdateAttendanceConfigDto } from './dto/update-attendance-config.dto';
 import { AssignDeviceSiteDto } from './dto/assign-device-site.dto';
+import { UpdateWeekConfigDto } from './dto/update-week-config.dto';
 
 @ApiTags('Attendance Config')
 @ApiBearerAuth()
@@ -49,6 +50,19 @@ export class AttendanceTrackingConfigController {
     @Body() dto: UpdateAttendanceConfigDto,
   ) {
     return this.attendanceTrackingConfigService.updateConfiguracionAsistencia(user.idTenant, companyId, dto);
+  }
+
+  @Put('week')
+  @ApiOperation({ summary: 'Update work week start day', description: 'Saves the day the work week starts for this company (used by work shifts)' })
+  @ApiResponse({ status: 200, description: 'Work week updated successfully' })
+  @ApiResponse({ status: 400, description: 'Invalid day' })
+  @ApiResponse({ status: 404, description: 'Company not found' })
+  updateWeek(
+    @GetActiveUser() user: ActiveUserDto,
+    @Param('companyId', ParseIntPipe) companyId: number,
+    @Body() dto: UpdateWeekConfigDto,
+  ) {
+    return this.attendanceTrackingConfigService.updateSemanaLaboral(user.idTenant, companyId, dto);
   }
 
   @Put('devices/:idDispositivo/site')

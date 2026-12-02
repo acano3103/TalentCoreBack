@@ -1,8 +1,16 @@
 import { BadRequestException, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { ActiveUserDto } from 'src/modules/auth/dto/active-user.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { AttendanceModuleConfig, DEFAULT_ATTENDANCE_CONFIG } from './interfaces/attendance-config.interface';
+import {
+    AttendanceModuleConfig,
+    DEFAULT_ATTENDANCE_CONFIG,
+    DIAS_SEMANA,
+    DiaSemanaClave,
+    SemanaLaboralPorEmpresa,
+    diaFinDeSemana,
+} from './interfaces/attendance-config.interface';
 import { UpdateAttendanceConfigDto } from './dto/update-attendance-config.dto';
+import { UpdateWeekConfigDto } from './dto/update-week-config.dto';
 import { AssignDeviceSiteDto } from './dto/assign-device-site.dto';
 
 @Injectable()
@@ -27,11 +35,15 @@ export class AttendanceTrackingConfigService {
             return DEFAULT_ATTENDANCE_CONFIG;
         }
 
-        // Merge profundo con defaults por si el cliente no ha seteado llaves nuevas
-        const configGuardada = registro.configuracion as Partial<AttendanceModuleConfig>;
+        // Merge profundo con defaults por si el cliente no ha seteado llaves nuevas.
+        // semanaLaboral trae todas las empresas: se resuelve solo la consultada.
+        const { semanaLaboral, ...configGuardada } = registro.configuracion as Partial<AttendanceModuleConfig> & {
+            semanaLaboral?: SemanaLaboralPorEmpresa;
+        };
         return {
             ...DEFAULT_ATTENDANCE_CONFIG,
             ...configGuardada,
+            semana: this.resolverSemana(semanaLaboral, companyId),
             tolerancia: { ...DEFAULT_ATTENDANCE_CONFIG.tolerancia, ...configGuardada.tolerancia },
             comida: { ...DEFAULT_ATTENDANCE_CONFIG.comida, ...configGuardada.comida },
             salidas: { ...DEFAULT_ATTENDANCE_CONFIG.salidas, ...configGuardada.salidas },
@@ -49,6 +61,11 @@ export class AttendanceTrackingConfigService {
         dto: UpdateAttendanceConfigDto,
     ) {
         try {
+            // La semana no se edita aquí; se conserva la que ya estaba guardada por empresa
+            const { semana: _semana, ...resto } = dto;
+            const semanaLaboral = await this.leerSemanaLaboral(idTenant);
+            const configuracion = { ...resto, ...(semanaLaboral ? { semanaLaboral } : {}) };
+
             const registro = await this.prisma.tenantConfiguracionesModulos.upsert({
                 where: {
                     idTenant_moduloCodigo: {
@@ -59,11 +76,11 @@ export class AttendanceTrackingConfigService {
                 create: {
                     idTenant,
                     moduloCodigo: 'attendance-tracking',
-                    configuracion: dto as any,
+                    configuracion: configuracion as any,
                     activo: true,
                 },
                 update: {
-                    configuracion: dto as any,
+                    configuracion: configuracion as any,
                     activo: true,
                 },
             });
@@ -85,6 +102,58 @@ export class AttendanceTrackingConfigService {
                 'Ocurrió un error al intentar guardar la configuración del módulo.',
             );
         }
+    }
+
+    // Guarda el día de inicio de semana de una empresa sin tocar el resto de la configuración
+    async updateSemanaLaboral(idTenant: number, companyId: number, dto: UpdateWeekConfigDto) {
+        const empresa = await this.prisma.catEmpresas.findFirst({
+            where: { idEmpresa: companyId, OR: [{ idTenant }, { idTenant: null }] },
+            select: { idEmpresa: true },
+        });
+        if (!empresa) throw new NotFoundException('No se encontró la empresa.');
+
+        try {
+            const actual = await this.prisma.tenantConfiguracionesModulos.findUnique({
+                where: { idTenant_moduloCodigo: { idTenant, moduloCodigo: 'attendance-tracking' } },
+            });
+            const previa = (actual?.configuracion ?? {}) as Record<string, unknown>;
+            const semanaLaboral: SemanaLaboralPorEmpresa = {
+                ...((previa.semanaLaboral as SemanaLaboralPorEmpresa) ?? {}),
+                [String(companyId)]: { diaInicio: dto.diaInicio },
+            };
+            const configuracion = { ...previa, semanaLaboral };
+
+            await this.prisma.tenantConfiguracionesModulos.upsert({
+                where: { idTenant_moduloCodigo: { idTenant, moduloCodigo: 'attendance-tracking' } },
+                create: { idTenant, moduloCodigo: 'attendance-tracking', configuracion: configuracion as any, activo: true },
+                update: { configuracion: configuracion as any },
+            });
+
+            this.logger.log(`Semana laboral de la empresa ${companyId} (tenant ${idTenant}) inicia en ${dto.diaInicio}`);
+            return {
+                message: 'Semana laboral actualizada exitosamente',
+                data: { diaInicio: dto.diaInicio, diaFin: diaFinDeSemana(dto.diaInicio) },
+            };
+        } catch (error) {
+            this.logger.error(`Error al guardar la semana laboral para tenant ${idTenant}`, error?.stack || error);
+            throw new InternalServerErrorException('Ocurrió un error al guardar la semana laboral.');
+        }
+    }
+
+    private resolverSemana(semanaLaboral: SemanaLaboralPorEmpresa | undefined, companyId: number): AttendanceModuleConfig['semana'] {
+        const diaInicio = semanaLaboral?.[String(companyId)]?.diaInicio;
+        if (!diaInicio || !DIAS_SEMANA.includes(diaInicio as DiaSemanaClave)) {
+            return DEFAULT_ATTENDANCE_CONFIG.semana;
+        }
+        return { diaInicio, diaFin: diaFinDeSemana(diaInicio) };
+    }
+
+    private async leerSemanaLaboral(idTenant: number): Promise<SemanaLaboralPorEmpresa | undefined> {
+        const registro = await this.prisma.tenantConfiguracionesModulos.findUnique({
+            where: { idTenant_moduloCodigo: { idTenant, moduloCodigo: 'attendance-tracking' } },
+            select: { configuracion: true },
+        });
+        return (registro?.configuracion as { semanaLaboral?: SemanaLaboralPorEmpresa } | null)?.semanaLaboral;
     }
 
     // Obtener todos los dispositivos registrados para la empresa y tenant

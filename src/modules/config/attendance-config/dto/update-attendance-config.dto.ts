@@ -5,6 +5,7 @@ import {
     IsInt,
     IsNotEmptyObject,
     IsNumber,
+    IsObject,
     IsOptional,
     Max,
     Min,
@@ -181,4 +182,9 @@ export class UpdateAttendanceConfigDto {
     @ValidateNested()
     @Type(() => KioscoDto)
     kiosco?: KioscoDto;
+
+    @ApiProperty({ required: false, description: 'Se ignora aquí; la semana se guarda en PUT attendance-config/week' })
+    @IsOptional()
+    @IsObject()
+    semana?: Record<string, unknown>;
 }
