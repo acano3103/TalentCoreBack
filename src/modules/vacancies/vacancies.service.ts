@@ -882,16 +882,28 @@ export class VacanciesService {
             );
         }
 
+        // Asegurar que idJefeInmediato sea un entero >= 1; en cualquier otro caso enviar null
+        const rawJefeId: unknown = requisitionDto.idJefeInmediato;
+        const parsedJefeId =
+            typeof rawJefeId === 'number'
+                ? rawJefeId
+                : typeof rawJefeId === 'string' && rawJefeId.trim() !== ''
+                    ? Number(rawJefeId)
+                    : NaN;
+
+        const normalizedJefeId: number | null =
+            Number.isInteger(parsedJefeId) && parsedJefeId >= 1 ? parsedJefeId : null;
+
         const txResult = await this.prisma.$transaction(async (tx) => {
-            // Crear la vacante en la base de datos
-            const requisition = await this.prisma.vacantes.create({
+            // Crear la vacante en la base de datos usando el cliente transaccional `tx`
+            const requisition = await tx.vacantes.create({
                 data: {
                     idUsuarioCreador: activeUser.id,
                     idTenant: activeUser.idTenant,
                     idEmpresa: companyId,
                     idPuesto: requisitionDto.idPuesto,
                     idSite: requisitionDto.idSite,
-                    idJefeInmediato: requisitionDto.idJefeInmediato ?? 0,
+                    idJefeInmediato: normalizedJefeId as number,
                     Motivo: requisitionDto.motivo,
                     numeroVacantes: requisitionDto.numeroVacantes,
                     SalarioMinimo: requisitionDto.salarioMinimo,
@@ -901,6 +913,7 @@ export class VacanciesService {
                     idTipoPublicacion: requisitionDto.idTipoPublicacion,
                 }
             });
+
             // Registrar el movimiento en el histórico
             await tx.historicoMovimientos.create({
                 data: {
@@ -917,15 +930,15 @@ export class VacanciesService {
             let jefeSolicitante = null;
             // Traer el jefe inmediato del usuario creador de la requisición
             const bossResult = await tx.$queryRaw<any[]>`
-                SELECT u.uuid, u.email, u.first_name, u.last_name, u.phone
-                FROM Empleados creador
-                JOIN Empleados jefe ON creador.idJefeInmediato = jefe.idEmpleado
-                JOIN auth_user u ON jefe.idUsuario = u.uuid
-                WHERE creador.idUsuario = ${activeUser.uuid}
-                    AND creador.idEmpresa = ${companyId}
-                    AND jefe.activo = 1
-                    AND u.is_active = 1
-            `;
+            SELECT u.uuid, u.email, u.first_name, u.last_name, u.phone
+            FROM Empleados creador
+            JOIN Empleados jefe ON creador.idJefeInmediato = jefe.idEmpleado
+            JOIN auth_user u ON jefe.idUsuario = u.uuid
+            WHERE creador.idUsuario = ${activeUser.uuid}
+                AND creador.idEmpresa = ${companyId}
+                AND jefe.activo = 1
+                AND u.is_active = 1
+        `;
 
             if (bossResult && bossResult.length > 0) {
                 jefeSolicitante = bossResult[0];
