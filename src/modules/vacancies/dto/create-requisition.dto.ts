@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsNotEmpty, IsString, IsNumber, IsPositive, Min, IsOptional, MaxLength } from 'class-validator';
+import { ValidateIf, IsInt, } from 'class-validator';
 
 export class CreateRequisitionDto {
     @ApiProperty({
@@ -56,8 +57,9 @@ export class CreateRequisitionDto {
         nullable: true,
     })
     @IsOptional()
-    @IsNumber()
-    @IsPositive()
+    @ValidateIf((_, value) => value !== null && value !== undefined)
+    @IsInt()
+    @Min(1)
     idJefeInmediato?: number | null;
 
     @ApiProperty({
