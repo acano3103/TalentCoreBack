@@ -6,6 +6,7 @@ import { GetActiveUser } from '../auth/decorators/active-user.decorator';
 import { ActiveUserDto } from '../auth/dto/active-user.dto';
 import { QueryIncidentsDto } from './dto/query-incidents.dto';
 import { GetIncidentRequestDetailDto } from './dto/get-incident-request-detail.dto';
+import { QueryIncidentsCalendarDto } from './dto/query-incidents-calendar.dto';
 
 @ApiTags('Incidents')
 @ApiBearerAuth()
@@ -53,6 +54,19 @@ export class IncidentsController {
         @Query() query: QueryIncidentsDto,
     ) {
         return this.incidentsService.findAllRequested(activeUser, companyId, query);
+    }
+
+    // Obtiene las incidencias aprobadas de un mes para el calendario
+    @Get('calendar')
+    @ApiOperation({ summary: 'Get approved incidents for monthly calendar', description: 'Returns approved incidents overlapping the requested year and month, filtered by area, site, state, position, or employee.' })
+    @ApiResponse({ status: 200, description: 'Calendar incidents retrieved successfully' })
+    @ApiResponse({ status: 401, description: 'Unauthorized. Invalid credentials.' })
+    getCalendar(
+        @GetActiveUser() activeUser: ActiveUserDto,
+        @Param('companyId', ParseIntPipe) companyId: number,
+        @Query() query: QueryIncidentsCalendarDto,
+    ) {
+        return this.incidentsService.getCalendar(activeUser, companyId, query);
     }
 
     // Obtiene el detalle de una incidencia con su flujo de aprobacion

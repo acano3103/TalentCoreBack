@@ -6,6 +6,7 @@ import { Prisma } from 'generated/prisma/client';
 import { ModuloOrigenEnum } from '../approvals/enums/approval-origin.enum';
 import { obtenerIniciales } from '../approvals/utils/approvals.utils';
 import { GetIncidentRequestDetailDto } from './dto/get-incident-request-detail.dto';
+import { QueryIncidentsCalendarDto } from './dto/query-incidents-calendar.dto';
 
 @Injectable()
 export class IncidentsService {
@@ -555,6 +556,279 @@ export class IncidentsService {
         );
     }
 
+    async getCalendar(
+        activeUser: ActiveUserDto,
+        companyId: number,
+        query: QueryIncidentsCalendarDto,
+    ) {
+        const now = new Date();
+        const year = query.year ?? now.getFullYear();
+        const month = query.month ?? now.getMonth() + 1; // 1..12
+
+        // Rango del mes: [monthStart, nextMonthStart)
+        const monthStart = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
+        const nextMonthStart = new Date(Date.UTC(year, month, 1, 0, 0, 0, 0));
+
+        // Si se filtra por estado, obtenemos los idSite que hacen match normalizado
+        let allowedSiteIdsByState: number[] | undefined;
+        if (query.state?.trim()) {
+            const sites = await this.prisma.catSites.findMany({
+                where: {
+                    idTenant: activeUser.idTenant,
+                    AND: [
+                        {
+                            OR: [
+                                { idEmpresa: companyId },
+                                { idEmpresa: null },
+                            ],
+                        },
+                    ],
+                    Activo: true,
+                },
+                select: {
+                    idSite: true,
+                    Estado: true,
+                },
+            });
+
+            allowedSiteIdsByState = sites
+                .filter((s) => this.matchesMexicanState(s.Estado, query.state))
+                .map((s) => s.idSite);
+
+            // Si no hay ningún site que coincida con el estado, devolvemos vacío de inmediato
+            if (allowedSiteIdsByState.length === 0) {
+                return {
+                    year,
+                    month,
+                    incidents: [],
+                };
+            }
+        }
+
+        // Combinamos filtro directo de siteId con los idSite filtrados por estado
+        let effectiveSiteIds: number[] | undefined;
+        if (query.siteId && allowedSiteIdsByState) {
+            effectiveSiteIds = allowedSiteIdsByState.includes(query.siteId) ? [query.siteId] : [];
+            if (effectiveSiteIds.length === 0) {
+                return { year, month, incidents: [] };
+            }
+        } else if (query.siteId) {
+            effectiveSiteIds = [query.siteId];
+        } else if (allowedSiteIdsByState) {
+            effectiveSiteIds = allowedSiteIdsByState;
+        }
+
+        // Filtro sobre el empleado relacionado
+        const employeeWhere: Prisma.EmpleadosWhereInput = {
+            idTenant: activeUser.idTenant,
+            idEmpresa: companyId,
+        };
+
+        if (query.employeeId) {
+            employeeWhere.idEmpleado = query.employeeId;
+        }
+
+        if (effectiveSiteIds) {
+            employeeWhere.idSite = { in: effectiveSiteIds };
+        }
+
+        if (query.positionId || query.areaId) {
+            employeeWhere.CatPuestos = {
+                ...(query.positionId ? { idPuesto: query.positionId } : {}),
+                ...(query.areaId ? { idArea: query.areaId } : {}),
+            };
+        }
+
+        const where: Prisma.SolicitudesIncidenciasWhereInput = {
+            idTenant: activeUser.idTenant,
+            idEmpresa: companyId,
+            estatus: 'APROBADA',
+            // Solapamiento con el mes: inicia antes de que termine el mes y termina el día 1 del mes o después
+            fechaInicio: { lt: nextMonthStart },
+            fechaFin: { gte: monthStart },
+            Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados: {
+                is: employeeWhere,
+            },
+        };
+
+        const solicitudes = await this.prisma.solicitudesIncidencias.findMany({
+            where,
+            include: {
+                Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados: {
+                    select: {
+                        idEmpleado: true,
+                        numeroEmpleado: true,
+                        nombre: true,
+                        primerApellido: true,
+                        segundoApellido: true,
+                        idSite: true,
+                        idPuesto: true,
+                        CatPuestos: {
+                            select: {
+                                idPuesto: true,
+                                NombrePuesto: true,
+                                idArea: true,
+                            },
+                        },
+                    },
+                },
+                CatTipoMovimiento: true,
+                SolicitudesVacacionesDetalle: true,
+                SolicitudesPermisosDetalle: true,
+                SolicitudesIncapacidadesDetalle: true,
+            },
+            orderBy: [
+                { fechaInicio: 'asc' },
+                { idSolicitud: 'asc' },
+            ],
+        });
+
+        // Calculamos la fecha efectiva de fin: en vacaciones, fechaFin es el día de regreso,
+        // por lo que el último día real de ausencia es el día anterior a fechaFin.
+        const solicitudesConRangoEfectivo = solicitudes
+            .map((inc) => {
+                const isVacation = this.isVacationIncident(inc);
+                const effectiveEndDate = isVacation
+                    ? this.getLastVacationDay(inc.fechaInicio, inc.fechaFin)
+                    : inc.fechaFin;
+
+                return {
+                    ...inc,
+                    effectiveEndDate,
+                };
+            })
+            // Descartar vacaciones cuyo día de regreso fue el 1ro de este mes (su último día real fue el mes anterior)
+            .filter((inc) => {
+                const endDayStart = new Date(
+                    Date.UTC(
+                        inc.effectiveEndDate.getUTCFullYear(),
+                        inc.effectiveEndDate.getUTCMonth(),
+                        inc.effectiveEndDate.getUTCDate(),
+                        0, 0, 0, 0,
+                    ),
+                );
+                return endDayStart >= monthStart;
+            });
+
+        // Enriquecemos con nombre de área y estado del site
+        const areaIds = Array.from(
+            new Set(
+                solicitudesConRangoEfectivo
+                    .map((s) => s.Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados?.CatPuestos?.idArea)
+                    .filter((id): id is number => typeof id === 'number'),
+            ),
+        );
+        const siteIds = Array.from(
+            new Set(
+                solicitudesConRangoEfectivo
+                    .map((s) => s.Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados?.idSite)
+                    .filter((id): id is number => typeof id === 'number'),
+            ),
+        );
+
+        const areasList = areaIds.length
+            ? await this.prisma.catAreas.findMany({
+                where: { idArea: { in: areaIds } },
+                select: { idArea: true, Descripcion: true },
+            })
+            : [];
+
+        const sitesList = siteIds.length
+            ? await this.prisma.catSites.findMany({
+                where: { idSite: { in: siteIds } },
+                select: { idSite: true, Descripcion: true, Estado: true },
+            })
+            : [];
+
+        const areaMap = new Map<number, string>(
+            areasList.map((a) => [a.idArea, a.Descripcion]),
+        );
+
+        type SiteSummary = {
+            idSite: number;
+            Descripcion: string | null;
+            Estado: string | null;
+        };
+
+        const siteMap = new Map<number, SiteSummary>(
+            sitesList.map((s) => [s.idSite, s]),
+        );
+
+        const incidents = solicitudesConRangoEfectivo.map((inc) => {
+            const emp = inc.Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados;
+            const site = emp?.idSite ? siteMap.get(emp.idSite) : undefined;
+            const areaId = emp?.CatPuestos?.idArea ?? null;
+
+            const nombreCompleto = [emp?.nombre, emp?.primerApellido, emp?.segundoApellido]
+                .filter(Boolean)
+                .join(' ');
+
+            return {
+                idSolicitud: inc.idSolicitud,
+                idEmpleado: inc.idEmpleado,
+                numeroEmpleado: emp?.numeroEmpleado ?? null,
+                empleadoNombreCompleto: nombreCompleto || 'Sin empleado',
+                idSite: emp?.idSite ?? null,
+                siteNombre: site?.Descripcion ?? null,
+                estadoUbicacion: site?.Estado ?? null,
+                idPuesto: emp?.idPuesto ?? null,
+                puestoNombre: emp?.CatPuestos?.NombrePuesto ?? null,
+                idArea: areaId,
+                areaNombre: areaId ? areaMap.get(areaId) ?? null : null,
+                idTipoMovimiento: inc.idTipoMovimiento,
+                tipoCodigo: inc.CatTipoMovimiento?.codigo ?? null,
+                tipoNombre: inc.CatTipoMovimiento?.nombre ?? 'Incidencia',
+                fechaInicio: inc.fechaInicio,
+                fechaFin: inc.effectiveEndDate,
+                totalDiasLaborales: Number(inc.totalDiasLaborales),
+                estatus: inc.estatus,
+                comentarios: inc.comentarios ?? null,
+            };
+        });
+
+        return {
+            year,
+            month,
+            incidents,
+        };
+    }
+
+    private isVacationIncident(inc: {
+        SolicitudesVacacionesDetalle?: unknown | null;
+        CatTipoMovimiento?: { codigo?: string | null; nombre?: string | null } | null;
+    }): boolean {
+        if (Array.isArray(inc.SolicitudesVacacionesDetalle)) {
+            if (inc.SolicitudesVacacionesDetalle.length > 0) return true;
+        } else if (inc.SolicitudesVacacionesDetalle) {
+            return true;
+        }
+
+        const normalizedType = this.normalizeText(
+            `${inc.CatTipoMovimiento?.codigo ?? ''} ${inc.CatTipoMovimiento?.nombre ?? ''}`,
+        );
+        return normalizedType.includes('vac');
+    }
+
+    private getLastVacationDay(fechaInicio: Date, fechaFin: Date): Date {
+        const startDayUtc = Date.UTC(
+            fechaInicio.getUTCFullYear(),
+            fechaInicio.getUTCMonth(),
+            fechaInicio.getUTCDate(),
+        );
+        const endDayUtc = Date.UTC(
+            fechaFin.getUTCFullYear(),
+            fechaFin.getUTCMonth(),
+            fechaFin.getUTCDate(),
+        );
+
+        const oneDayMs = 24 * 60 * 60 * 1000;
+        const previousDayUtc = endDayUtc - oneDayMs;
+
+        // Nunca devolver una fecha anterior a fechaInicio
+        const safeLastDayUtc = Math.max(startDayUtc, previousDayUtc);
+        return new Date(safeLastDayUtc);
+    }
+
     // ------------------------------------------------------------------
     // Helpers 
     // ------------------------------------------------------------------
@@ -1073,5 +1347,58 @@ export class IncidentsService {
             tieneFlujoConfigurado: flujoConfigurado.length > 0,
             aprobacionAutomatica: flujoConfigurado.length === 0,
         };
+    }
+
+    private normalizeText(value?: string | null): string {
+        if (!value) return '';
+        return value
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    private matchesMexicanState(siteState?: string | null, filterState?: string): boolean {
+        const normalizedFilter = this.normalizeText(filterState);
+        if (!normalizedFilter) return true;
+
+        const normalizedSiteState = this.normalizeText(siteState);
+        if (!normalizedSiteState) return false;
+
+        // Coincidencia directa o parcial (ej. "veracruz" vs "veracruz de ignacio de la llave")
+        if (
+            normalizedSiteState.includes(normalizedFilter) ||
+            normalizedFilter.includes(normalizedSiteState)
+        ) {
+            return true;
+        }
+
+        // Variantes comunes en México
+        const aliases: Record<string, string[]> = {
+            'ciudad de mexico': ['cdmx', 'distrito federal', 'df', 'mexico cdmx'],
+            'estado de mexico': ['edomex', 'mex'],
+            'michoacan': ['michoacan de ocampo'],
+            'veracruz': ['veracruz de ignacio de la llave'],
+            'coahuila': ['coahuila de zaragoza'],
+            'queretaro': ['queretaro arteaga', 'santiago de queretaro'],
+            'yucatan': ['yucatan'],
+        };
+
+        for (const [canonical, variants] of Object.entries(aliases)) {
+            const group = [canonical, ...variants];
+            const filterInGroup = group.some(
+                (v) => normalizedFilter === v || normalizedFilter.includes(v) || v.includes(normalizedFilter),
+            );
+            const siteInGroup = group.some(
+                (v) => normalizedSiteState === v || normalizedSiteState.includes(v) || v.includes(normalizedSiteState),
+            );
+            if (filterInGroup && siteInGroup) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
