@@ -54,13 +54,7 @@ export class LocationsController {
         @Query('fechaDesde') fechaDesde?: string,
         @Query('fechaHasta') fechaHasta?: string,
     ) {
-        const buffer = await this.locationsService.exportLocations(companyId, user, {
-            search,
-            operatingUnitId,
-            activo,
-            fechaDesde,
-            fechaHasta,
-        });
+        const buffer = await this.locationsService.exportLocations(companyId, user, { search, operatingUnitId, activo, fechaDesde, fechaHasta });
         this.excelExportService.send(res, buffer, 'Ubicaciones');
     }
 

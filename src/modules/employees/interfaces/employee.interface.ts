@@ -96,3 +96,14 @@ export interface SubordinateResponse {
     nombrePuesto: string | null;
     nivelJerarquico: number; // 1 = Directo, 2+ = Indirecto
 }
+
+export interface ExportEmployeesFilters {
+    search?: string;
+    activo?: string;
+    fechaDesde?: string;
+    fechaHasta?: string;
+    withoutManager?: boolean;
+    idSite?: string;
+    idPuesto?: string;
+    idArea?: string;
+}
