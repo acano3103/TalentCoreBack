@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Inject, Injectable, InternalSer
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { COMMS_EVENTO_EMPLEADO, emitirHecho } from 'src/common/events/comms-hechos';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { EmployeeQueryResult, EmployeeSchedule, SubordinateResponse } from './interfaces/employee.interface';
+import { EmployeeQueryResult, EmployeeSchedule, ExportEmployeesFilters, SubordinateResponse } from './interfaces/employee.interface';
 import { SaveSalaryDto } from './dto/save-salary.dto';
 import { ActiveUserDto } from '../auth/dto/active-user.dto';
 import { Prisma } from 'generated/prisma/client';
@@ -10,8 +10,10 @@ import { IntegrationsFactory } from '../integrations/providers/factory.service';
 import { UpdateEmployeeScheduleDto } from './dto/update-employee-schedule.dto';
 import { UpdateAttendanceConfigDto } from './dto/update-attendance-config.dto';
 import { UpdateEmployeeGeneralDataDto } from './dto/update-employee-general-data.dto';
-import { condicionBusquedaColaborador } from './busqueda-colaborador';
+import { buildEmployeeStatusCondition, condicionBusquedaColaborador } from './busqueda-colaborador';
 import { UpdateEmployeeExternalIdentifiersDto } from './dto/update-employee-external-identifiers.dto';
+import * as ExcelJS from 'exceljs';
+import { ExcelColumn, ExcelExportService } from 'src/common/services/excel-export.service';
 
 @Injectable()
 export class EmployeesService {
@@ -20,6 +22,7 @@ export class EmployeesService {
   constructor(
     private prisma: PrismaService,
     private integrationFactory: IntegrationsFactory,
+    private readonly excelExportService: ExcelExportService,
     @Optional() @Inject(EventEmitter2) private readonly eventos?: EventEmitter2,
   ) { }
 
@@ -597,6 +600,7 @@ export class EmployeesService {
   }
 
   // Obtener a todos los empleados que ya tienen su expediente completo y que no han sido sincronizados con artemis
+  // Obtener a todos los empleados que ya tienen su expediente completo
   async findAllWithCompleteFile(
     activeUser: ActiveUserDto,
     companyId: number,
@@ -607,10 +611,12 @@ export class EmployeesService {
     idSite?: string,
     idPuesto?: string,
     idArea?: string,
+    status: 'active' | 'inactive' | 'all' = 'active',
   ) {
     const skip = (page - 1) * limit;
 
     const searchCondition = condicionBusquedaColaborador(search ?? '');
+    const statusCondition = buildEmployeeStatusCondition(status);
 
     // Condición opcional para empleados sin jefe inmediato asignado
     const withoutManagerCondition = withoutManager
@@ -618,17 +624,17 @@ export class EmployeesService {
       : Prisma.empty;
 
     // Condición opcional para filtrar por ubicación
-    const siteCondition = idSite?.trim()
+    const siteCondition = idSite?.trim() && !Number.isNaN(Number(idSite))
       ? Prisma.sql`AND ep.idSite = ${Number(idSite)}`
       : Prisma.empty;
 
     // Condición opcional para filtrar por puesto
-    const positionCondition = idPuesto?.trim()
+    const positionCondition = idPuesto?.trim() && !Number.isNaN(Number(idPuesto))
       ? Prisma.sql`AND ep.idPuesto = ${Number(idPuesto)}`
       : Prisma.empty;
 
     // Condición opcional para filtrar por área
-    const areaCondition = idArea?.trim()
+    const areaCondition = idArea?.trim() && !Number.isNaN(Number(idArea))
       ? Prisma.sql`AND p.idArea = ${Number(idArea)}`
       : Prisma.empty;
 
@@ -642,6 +648,7 @@ export class EmployeesService {
       ep.segundoApellido,
       ep.correo,
       ep.telefonoMovil,
+      ep.activo,
       p.idPuesto,
       p.nombrePuesto,
       p.Activo AS puestoActivo,
@@ -668,7 +675,7 @@ export class EmployeesService {
     INNER JOIN Expedientes ex ON ex.idEmpleado = ep.idEmpleado
     WHERE ep.idEmpresa = ${companyId}
       AND ep.idTenant = ${activeUser.idTenant}
-      AND ep.activo = 1
+      ${statusCondition}
       -- AND ex.idEstatus = 4
       ${searchCondition}
       ${withoutManagerCondition}
@@ -696,7 +703,7 @@ export class EmployeesService {
     INNER JOIN Expedientes ex ON ex.idEmpleado = ep.idEmpleado
     WHERE ep.idEmpresa = ${companyId}
       AND ep.idTenant = ${activeUser.idTenant}
-      AND ep.activo = 1
+      ${statusCondition}
       -- AND ex.idEstatus = 4
       ${searchCondition}
       ${withoutManagerCondition}
@@ -711,9 +718,9 @@ export class EmployeesService {
       metricsPromise,
     ]);
 
-    // MySQL devuelve tinyint como número: lo convertimos a booleano para el front
     const data = employees.map((employee) => ({
       ...employee,
+      activo: Boolean(employee.activo),
       puestoActivo: employee.idPuesto ? Boolean(employee.puestoActivo) : null,
       puestoPendiente: employee.idPuesto ? Boolean(employee.puestoPendiente) : null,
     }));
@@ -1275,5 +1282,154 @@ export class EmployeesService {
       nombrePuesto: sub.nombrePuesto,
       nivelJerarquico: Number(sub.nivelJerarquico),
     }));
+  }
+
+  async exportEmployees(
+    activeUser: ActiveUserDto,
+    companyId: number,
+    filters: {
+      search?: string;
+      activo?: string;
+      fechaDesde?: string;
+      fechaHasta?: string;
+      withoutManager?: boolean;
+      idSite?: string;
+      idPuesto?: string;
+      idArea?: string;
+    },
+  ): Promise<Buffer> {
+    const where: any = {
+      idEmpresa: companyId,
+    };
+
+    if (filters.activo === 'true') where.activo = true;
+    if (filters.activo === 'false') where.activo = false;
+
+    if (filters.withoutManager) {
+      where.idJefeInmediato = null;
+    }
+
+    if (filters.idSite) {
+      const siteId = Number(filters.idSite);
+      if (!Number.isNaN(siteId)) where.idSite = siteId;
+    }
+
+    if (filters.idPuesto) {
+      const puestoId = Number(filters.idPuesto);
+      if (!Number.isNaN(puestoId)) where.idPuesto = puestoId;
+    }
+
+    if (filters.idArea) {
+      const areaId = Number(filters.idArea);
+      if (!Number.isNaN(areaId)) {
+        where.CatPuestos = {
+          ...where.CatPuestos,
+          idArea: areaId,
+        };
+      }
+    }
+
+    const esFecha = (f?: string) => !!f && /^\d{4}-\d{2}-\d{2}$/.test(f);
+    if (esFecha(filters.fechaDesde) || esFecha(filters.fechaHasta)) {
+      where.fechaIngreso = {
+        ...(esFecha(filters.fechaDesde) && { gte: new Date(`${filters.fechaDesde}T00:00:00.000Z`) }),
+        ...(esFecha(filters.fechaHasta) && { lte: new Date(`${filters.fechaHasta}T23:59:59.999Z`) }),
+      };
+    }
+
+    if (filters.search?.trim()) {
+      const term = filters.search.trim();
+      where.OR = [
+        { numeroEmpleado: { contains: term } },
+        { nombre: { contains: term } },
+        { primerApellido: { contains: term } },
+        { segundoApellido: { contains: term } },
+        { correo: { contains: term } },
+        { telefonoMovil: { contains: term } },
+        { CatPuestos: { NombrePuesto: { contains: term } } },
+      ];
+    }
+
+    const employees = await this.prisma.empleados.findMany({
+      where,
+      include: {
+        CatPuestos: {
+          select: {
+            NombrePuesto: true,
+            idArea: true,
+          },
+        },
+      },
+      orderBy: [
+        { primerApellido: 'asc' },
+        { segundoApellido: 'asc' },
+        { nombre: 'asc' },
+      ],
+    });
+
+    // Ubicaciones (CatSites)
+    const siteIds = Array.from(
+      new Set(
+        employees
+          .map((e: any) => e.idSite)
+          .filter((id: number | null | undefined): id is number => typeof id === 'number'),
+      ),
+    );
+
+    const sitesMap = new Map<number, string>();
+    if (siteIds.length > 0) {
+      const sites = await this.prisma.catSites.findMany({
+        where: { idSite: { in: siteIds } },
+        select: { idSite: true, Descripcion: true },
+      });
+      sites.forEach((s: any) => sitesMap.set(s.idSite, s.Descripcion));
+    }
+
+    // Áreas (CatAreas)
+    const areaIds = Array.from(
+      new Set(
+        employees
+          .map((e: any) => e.CatPuestos?.idArea)
+          .filter((id: number | null | undefined): id is number => typeof id === 'number'),
+      ),
+    );
+
+    const areasMap = new Map<number, string>();
+    if (areaIds.length > 0) {
+      const areas = await this.prisma.catAreas.findMany({
+        where: { idArea: { in: areaIds } },
+        select: { idArea: true, Descripcion: true },
+      });
+      areas.forEach((a: any) => areasMap.set(a.idArea, a.Descripcion));
+    }
+
+    type EmployeeExport = (typeof employees)[number];
+
+    const formatFecha = (fecha: Date | null) => {
+      if (!fecha) return '';
+      const [anio, mes, dia] = new Date(fecha).toISOString().split('T')[0].split('-');
+      return `${dia}/${mes}/${anio}`;
+    };
+
+    const columns: ExcelColumn<EmployeeExport>[] = [
+      { header: 'Número de Empleado', key: 'numeroEmpleado', width: 20, value: (e) => e.numeroEmpleado ?? '' },
+      { header: 'Empleado', key: 'nombreCompleto', width: 34, value: (e) => [e.nombre, e.primerApellido, e.segundoApellido].filter(Boolean).join(' ').trim() },
+      { header: 'Puesto', key: 'puesto', width: 28, value: (e) => e.CatPuestos?.NombrePuesto ?? '' },
+      { header: 'Área', key: 'area', width: 24, value: (e) => (e.CatPuestos?.idArea ? (areasMap.get(e.CatPuestos.idArea) ?? '') : '') },
+      { header: 'Ubicación', key: 'ubicacion', width: 26, value: (e) => (e.idSite ? (sitesMap.get(e.idSite) ?? '') : '') },
+      { header: 'Correo', key: 'correo', width: 30, value: (e) => e.correo ?? '' },
+      { header: 'Teléfono', key: 'telefono', width: 18, value: (e) => e.telefonoMovil || e.telefonoLocal || '' },
+      { header: 'CURP', key: 'curp', width: 22, value: (e) => e.curp ?? '' },
+      { header: 'RFC', key: 'rfc', width: 18, value: (e) => e.rfc ?? '' },
+      { header: 'NSS', key: 'nss', width: 18, value: (e) => e.numeroSeguroSocial ?? '' },
+      { header: 'Estatus', key: 'estatus', width: 12, value: (e) => (e.activo ? 'Activo' : 'Inactivo') },
+      { header: 'Fecha de Ingreso', key: 'fechaIngreso', width: 18, value: (e) => formatFecha(e.fechaIngreso) },
+    ];
+
+    return this.excelExportService.generate({
+      sheetName: 'Empleados',
+      columns,
+      rows: employees,
+    });
   }
 }

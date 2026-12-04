@@ -39,3 +39,18 @@ export function sinAcentos(valor: string): string {
 function escaparLike(valor: string): string {
     return valor.replace(/[\\%_]/g, (caracter) => `\\${caracter}`);
 }
+
+// Helper interno para resolver la condición SQL de estatus en Empleados
+export function buildEmployeeStatusCondition(
+    status?: string,
+    activo?: string,
+): Prisma.Sql {
+    // Prioridad 1: si el usuario eligió explícitamente en el modal activo (`activo = 'true' | 'false'`)
+    if (activo === 'true') return Prisma.sql`AND ep.activo = 1`;
+    if (activo === 'false') return Prisma.sql`AND ep.activo = 0`;
+
+    // Prioridad 2: filtro `status` de la vista ('active' | 'inactive' | 'all')
+    if (status === 'inactive') return Prisma.sql`AND ep.activo = 0`;
+    if (status === 'all') return Prisma.empty;
+    return Prisma.sql`AND ep.activo = 1`;
+}

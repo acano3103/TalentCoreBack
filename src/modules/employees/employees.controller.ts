@@ -1,4 +1,20 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, UseGuards, ParseIntPipe, Query, DefaultValuePipe, Put, ParseBoolPipe } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  UseGuards,
+  ParseIntPipe,
+  Query,
+  DefaultValuePipe,
+  Put,
+  ParseBoolPipe,
+  Res,
+  StreamableFile
+} from '@nestjs/common';
 import { EmployeesService } from './employees.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -11,13 +27,18 @@ import { UpdateAttendanceConfigDto } from './dto/update-attendance-config.dto';
 import { UpdateImmediateBossDto } from './dto/update-immediate-boss.dto';
 import { UpdateEmployeeGeneralDataDto } from './dto/update-employee-general-data.dto';
 import { UpdateEmployeeExternalIdentifiersDto } from './dto/update-employee-external-identifiers.dto';
+import type { Response } from 'express';
+import { ExcelExportService } from 'src/common/services/excel-export.service';
 
 @ApiTags('Employees')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('companies/:companyId/employees')
 export class EmployeesController {
-  constructor(private readonly employeesService: EmployeesService) { }
+  constructor(
+    private readonly employeesService: EmployeesService,
+    private readonly excelExportService: ExcelExportService,
+  ) { }
 
   // Endpoint que obtiene a todos los empleados de la empresa
   @Get()
@@ -34,6 +55,7 @@ export class EmployeesController {
   @ApiQuery({ name: 'idSite', required: false, description: 'Filtra por ubicación' })
   @ApiQuery({ name: 'idPuesto', required: false, description: 'Filtra por puesto' })
   @ApiQuery({ name: 'idArea', required: false, description: 'Filtra por área del puesto' })
+  @ApiQuery({ name: 'status', required: false, enum: ['active', 'inactive', 'all'], description: 'Estatus del empleado (default: active)' })
   @ApiResponse({ status: 200, description: 'Employees retrieved successfully' })
   @ApiResponse({ status: 401, description: 'Unauthorized: Token is missing or invalid' })
   findAllWithCompleteFile(
@@ -46,9 +68,11 @@ export class EmployeesController {
     @Query('idSite') idSite?: string,
     @Query('idPuesto') idPuesto?: string,
     @Query('idArea') idArea?: string,
+    @Query('status') status?: string,
   ) {
     const querySearch = search || '';
-    return this.employeesService.findAllWithCompleteFile(activeUser, companyId, page, querySearch, limit, withoutManager, idSite, idPuesto, idArea);
+    const normalizedStatus: 'active' | 'inactive' | 'all' = status === 'inactive' || status === 'all' ? status : 'active';
+    return this.employeesService.findAllWithCompleteFile(activeUser, companyId, page, querySearch, limit, withoutManager, idSite, idPuesto, idArea, normalizedStatus,);
   }
 
   // Endpoint que obtiene a todos los subordinados de un empleado
@@ -61,6 +85,36 @@ export class EmployeesController {
     @Param('companyId', ParseIntPipe) companyId: number,
   ) {
     return this.employeesService.findSubordinates(activeUser, companyId);
+  }
+
+  // Exporta a Excel todos los empleados que cumplan los filtros (sin paginar)
+  @Get('export')
+  @ApiOperation({ summary: 'Export employees to Excel', description: SWAGGER_AUTH_DESCRIPTION })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'activo', required: false, enum: ['true', 'false'] })
+  @ApiQuery({ name: 'fechaDesde', required: false, description: 'YYYY-MM-DD' })
+  @ApiQuery({ name: 'fechaHasta', required: false, description: 'YYYY-MM-DD' })
+  @ApiQuery({ name: 'without_manager', required: false, type: Boolean })
+  @ApiQuery({ name: 'idSite', required: false })
+  @ApiQuery({ name: 'idPuesto', required: false })
+  @ApiQuery({ name: 'idArea', required: false })
+  @ApiResponse({ status: 200, description: 'Excel file generated successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized: Token is missing or invalid' })
+  async exportEmployees(
+    @GetActiveUser() activeUser: ActiveUserDto,
+    @Param('companyId', ParseIntPipe) companyId: number,
+    @Res() res: Response,
+    @Query('search') search?: string,
+    @Query('activo') activo?: string,
+    @Query('fechaDesde') fechaDesde?: string,
+    @Query('fechaHasta') fechaHasta?: string,
+    @Query('without_manager') withoutManager?: string,
+    @Query('idSite') idSite?: string,
+    @Query('idPuesto') idPuesto?: string,
+    @Query('idArea') idArea?: string,
+  ) {
+    const buffer = await this.employeesService.exportEmployees(activeUser, companyId, { search, activo, fechaDesde, fechaHasta, withoutManager: withoutManager === 'true', idSite, idPuesto, idArea });
+    this.excelExportService.send(res, buffer, 'Empleados');
   }
 
   // Endpint para obtener un empleado por su id
