@@ -241,15 +241,13 @@ export class InterviewsService {
 
             meetingData.interviewId = interview.id;
 
-            // Construcción de enlaces de mapa para la notificación
+            // Construcción de enlace de mapa para la notificación
             let map_link: string | null = null;
-            let map_img: string | null = null;
-            let lugar_mostrado = mainInterview.location;
+            const lugar_mostrado = mainInterview.location;
 
             if (mainInterview.location && !meetingData?.url) {
-                const q = quotePlus(mainInterview.location.trim());
-                map_link = `http://googleusercontent.com/maps.google.com/?q=${q}`;
-                map_img = `https://staticmap.openstreetmap.de/staticmap.php?center=${q}&zoom=16&size=600x300&markers=${q},red-pushpin`;
+                const cleanAddress = mainInterview.location.trim();
+                map_link = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanAddress)}`;
             }
 
             // Envío de Notificaciones asíncronas externas a la DB
@@ -267,7 +265,6 @@ export class InterviewsService {
                     lugar: lugar_mostrado,
                     liga: meetingData?.url,
                     map_link: map_link,
-                    map_img: map_img,
                     comentarios: mainInterview.comment,
                 }
             });
@@ -293,7 +290,6 @@ export class InterviewsService {
                         lugar: lugar_mostrado,
                         liga: meetingData?.url,
                         map_link: map_link,
-                        map_img: map_img,
                         comentarios: mainInterview.comment,
                     }
                 });
