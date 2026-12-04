@@ -18,8 +18,7 @@
                 </p>
 
                 <p style="font-size:16px; line-height:1.6; margin-bottom:25px;">
-                    ¡Felicidades! Has sido seleccionado para continuar con el proceso de selección en
-                    <strong>DataVoice</strong>.
+                    ¡Felicidades! Has sido seleccionado para continuar con el proceso de selección.
                 </p>
 
                 <div style="background-color:#f8fbfd; border-left:5px solid #00a8e8; border-radius:12px; padding:25px;">
@@ -41,18 +40,60 @@
 
                     <!-- 📍 PRESENCIAL -->
                     {{#if lugar}}
-                    <p><strong>📍 Lugar:</strong> {{lugar}}</p>
-
-                    {{#if map_img}}
-                    <div style="margin-top:15px;text-align:center;">
-                        <a href="{{map_link}}">
-                            <img src="{{map_img}}" style="width:100%;max-width:550px;border-radius:12px;">
+                    <p>
+                        <strong>📍 Lugar:</strong>
+                        {{#if map_link}}
+                        <a href="{{map_link}}" target="_blank" rel="noopener noreferrer"
+                            style="color:#005b81;text-decoration:underline;">
+                            {{lugar}}
                         </a>
-                        <p>
-                            <a href="{{map_link}}" style="color:#00a8e8;">
-                                🗺️ Ver en el mapa
-                            </a>
-                        </p>
+                        {{else}}
+                        {{lugar}}
+                        {{/if}}
+                    </p>
+
+                    {{#if map_link}}
+                    <div style="margin-top:18px;text-align:center;">
+                        <a href="{{map_link}}" target="_blank" rel="noopener noreferrer"
+                            style="text-decoration:none;display:inline-block;width:100%;max-width:460px;">
+                            <div
+                                style="background:linear-gradient(135deg,#e6f4fa 0%,#f0f9ff 50%,#e0f2fe 100%);border:1px solid #bae6fd;border-radius:14px;padding:22px 20px;text-align:center;">
+                                <!-- Ilustración SVG moderna de oficina + pin de ubicación -->
+                                <svg xmlns="http://www.w3.org/2000/svg" width="160" height="96" viewBox="0 0 160 96"
+                                    fill="none" style="display:block;margin:0 auto 10px;">
+                                    <!-- Sombra base -->
+                                    <ellipse cx="80" cy="86" rx="54" ry="5" fill="#bae6fd" />
+                                    <!-- Edificio secundario izquierdo -->
+                                    <rect x="28" y="42" width="28" height="42" rx="4" fill="#7dd3fc" />
+                                    <rect x="34" y="49" width="6" height="6" rx="1" fill="#ffffff" />
+                                    <rect x="44" y="49" width="6" height="6" rx="1" fill="#ffffff" />
+                                    <rect x="34" y="60" width="6" height="6" rx="1" fill="#ffffff" />
+                                    <rect x="44" y="60" width="6" height="6" rx="1" fill="#ffffff" />
+                                    <!-- Edificio principal de oficina -->
+                                    <rect x="52" y="26" width="44" height="58" rx="5" fill="#005b81" />
+                                    <rect x="60" y="34" width="8" height="7" rx="1.5" fill="#bae6fd" />
+                                    <rect x="72" y="34" width="8" height="7" rx="1.5" fill="#bae6fd" />
+                                    <rect x="84" y="34" width="6" height="7" rx="1.5" fill="#bae6fd" />
+                                    <rect x="60" y="46" width="8" height="7" rx="1.5" fill="#bae6fd" />
+                                    <rect x="72" y="46" width="8" height="7" rx="1.5" fill="#bae6fd" />
+                                    <rect x="84" y="46" width="6" height="7" rx="1.5" fill="#bae6fd" />
+                                    <rect x="60" y="58" width="8" height="7" rx="1.5" fill="#bae6fd" />
+                                    <rect x="72" y="58" width="8" height="7" rx="1.5" fill="#bae6fd" />
+                                    <!-- Puerta oficina -->
+                                    <rect x="68" y="70" width="12" height="14" rx="2" fill="#00a8e8" />
+                                    <!-- Pin de ubicación destacado -->
+                                    <path
+                                        d="M118 22C108.6 22 101 29.6 101 39C101 51.5 118 68 118 68C118 68 135 51.5 135 39C135 29.6 127.4 22 118 22Z"
+                                        fill="#00a8e8" stroke="#ffffff" stroke-width="2.5" />
+                                    <circle cx="118" cy="39" r="6" fill="#ffffff" />
+                                </svg>
+
+                                <span
+                                    style="display:inline-block;background-color:#005b81;color:#ffffff;font-size:13px;font-weight:600;padding:8px 18px;border-radius:20px;">
+                                    🗺️ Abrir ubicación en Google Maps
+                                </span>
+                            </div>
+                        </a>
                     </div>
                     {{/if}}
 
