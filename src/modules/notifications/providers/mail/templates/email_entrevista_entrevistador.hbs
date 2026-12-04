@@ -28,8 +28,8 @@
 
                     <p><strong>👤 Candidato:</strong> {{postulant}}</p>
                     <p><strong>🎯 Evaluación:</strong> {{entrevistasNombre}}</p>
-                    <p><strong>│📆 Fecha:</strong> {{dia}}</p>
-                    <p><strong>⏰ Hora:</strong> {{hour}}</p>
+                    <p><strong>📆 Fecha:</strong> {{dia}}</p>
+                    <p><strong>⏰ Hora:</strong> {{hora}}</p>
 
                     <!-- 💻 ONLINE -->
                     {{#if liga}}
@@ -43,20 +43,17 @@
 
                     <!-- 📍 PRESENCIAL -->
                     {{#if lugar}}
-                    <p style="margin-bottom:0;"><strong>📍 Lugar:</strong> {{lugar}}</p>
-
-                    {{#if map_img}}
-                    <div style="margin-top:15px;text-align:center;">
-                        <a href="{{map_link}}">
-                            <img src="{{map_img}}" style="width:100%;max-width:550px;border-radius:12px;">
+                    <p style="margin-bottom:0;">
+                        <strong>📍 Lugar:</strong>
+                        {{#if map_link}}
+                        <a href="{{map_link}}" target="_blank" rel="noopener noreferrer"
+                            style="color:#005b81;text-decoration:underline;">
+                            {{lugar}}
                         </a>
-                        <p style="margin-bottom:0;">
-                            <a href="{{map_link}}" style="color:#00a8e8;">
-                                🗺️ Ver dirección exacta
-                            </a>
-                        </p>
-                    </div>
-                    {{/if}}
+                        {{else}}
+                        {{lugar}}
+                        {{/if}}
+                    </p>
 
                     {{else}}
                     <p style="margin-bottom:0;"><strong>📌 Ubicación:</strong> Por confirmar por reclutamiento</p>
