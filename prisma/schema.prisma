@@ -37,7 +37,7 @@ model AgentesCriterios {
   max_score   Int?    @default(10)
   weight      Int?
   order       Int?
-  Agentes     Agentes @relation(fields: [agent_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "AgentesCriterios_ibfk_1")
+  Agentes     Agentes @relation(fields: [agent_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "AgentesCriterios_ibfk_1")
 
   @@index([agent_id], map: "agent_id")
 }
@@ -128,17 +128,17 @@ model CatCursos {
   activo                  Boolean?              @default(true)
   idArea                  Int?
   calificacionAprobatoria Int?
-  CatAreas                CatAreas?             @relation(fields: [idArea], references: [idArea], map: "FK_Cursos_Area")
-  CatTipoCurso            CatTipoCurso          @relation(fields: [idTipoCurso], references: [idTipoCurso], map: "FK_Cursos_TipoCurso")
   /// Curso sujeto a la norma STPS (constancia DC-3).
   esNormativoStps         Boolean               @default(false)
   duracionHoras           Decimal?              @db.Decimal(5, 2)
   /// Clave del catálogo de áreas temáticas de la DC-3.
   areaTematicaStps        String?               @db.VarChar(10)
-  CursoSesiones           CursoSesiones[]
-  RutaElementos           RutaElemento[]
-  RutaAsignacionCursos    RutaAsignacionCurso[]
+  CatAreas                CatAreas?             @relation(fields: [idArea], references: [idArea], map: "FK_Cursos_Area")
+  CatTipoCurso            CatTipoCurso          @relation(fields: [idTipoCurso], references: [idTipoCurso], map: "FK_Cursos_TipoCurso")
   CursoConstanciasDc3     CursoConstanciaDc3[]
+  CursoSesiones           CursoSesiones[]
+  RutaAsignacionCursos    RutaAsignacionCurso[]
+  RutaElementos           RutaElemento[]
 
   @@index([idTipoCurso], map: "FK_Cursos_TipoCurso")
   @@index([idArea], map: "FK_Cursos_Area")
@@ -181,20 +181,20 @@ model CatEmpresas {
   CatCentroCostos        CatCentroCostos[]
   CatRegistrosPatronales CatRegistrosPatronales[]
   CatUnidadesOperativas  CatUnidadesOperativas[]
+  ComAudiencias          ComAudiencias[]
+  ComComunicados         ComComunicados[]
+  ComConfigEmpresa       ComConfigEmpresa?
+  ComPerfilesCanal       ComPerfilesCanal[]
+  ComReglasRecordatorio  ComReglasRecordatorio[]
+  CursoConstanciasDc3    CursoConstanciaDc3[]
   DomicilioEmpresas      DomicilioEmpresas[]
   Integraciones          Integraciones[]
   RelUsuarioEmpresa      RelUsuarioEmpresa[]
-  Vacantes               Vacantes[]
-  RutaAprendizajes       RutaAprendizaje[]
-  RutaLotes              RutaLote[]
-  RutaAsignaciones       RutaAsignacion[]
-  CursoConstanciasDc3    CursoConstanciaDc3[]
   ReportesDc4            ReporteDc4[]
-  ComAudiencias          ComAudiencias[]
-  ComComunicados         ComComunicados[]
-  ComPerfilesCanal       ComPerfilesCanal[]
-  ComConfigEmpresa       ComConfigEmpresa?
-  ComReglasRecordatorio  ComReglasRecordatorio[]
+  RutaAprendizajes       RutaAprendizaje[]
+  RutaAsignaciones       RutaAsignacion[]
+  RutaLotes              RutaLote[]
+  Vacantes               Vacantes[]
   WaConsumo              WaConsumo[]
   WaTopes                WaTopes[]
 }
@@ -330,8 +330,6 @@ model CatPuestos {
   idEmpresa             Int                     @default(1)
   NombrePuesto          String                  @db.VarChar(200)
   idTipoPuesto          Int?
-  // TODO: volver NOT NULL cuando RH clasifique los puestos. El DTO lo exige desde CA2.
-  idTipoPersonal        Int?
   idArea                Int?
   idTipoContratacion    Int?
   idModalidad           Int?
@@ -347,16 +345,17 @@ model CatPuestos {
   aprobada              Boolean                 @default(false)
   pendiente             Boolean                 @default(true)
   comentarios           String?                 @db.Text
+  idTipoPersonal        Int?
   CatNivelesSalario     CatNivelesSalario?      @relation(fields: [IdNivelSalario], references: [IdNivelSalario], onDelete: Restrict, map: "FK_Puestos_NivelSalario")
   CatSites              CatSites?               @relation(fields: [idSite], references: [idSite], onDelete: Restrict, map: "FK_Puestos_Sites")
-  CatTiposPersonal      CatTiposPersonal?       @relation(fields: [idTipoPersonal], references: [idTipoPersonal], onDelete: Restrict, onUpdate: NoAction, map: "FK_Puestos_TipoPersonal")
-  RelPuestoEtiqueta     RelPuestoEtiqueta[]
-  RutaAlcances          RutaAlcance[]
+  CatTiposPersonal      CatTiposPersonal?       @relation(fields: [idTipoPersonal], references: [idTipoPersonal], onDelete: Restrict, onUpdate: Restrict, map: "FK_Puestos_TipoPersonal")
   CompetenciasPuesto    CompetenciasPuesto[]
   Empleados             Empleados[]
   FuncionesPuesto       FuncionesPuesto[]
   HabilidadesPuesto     HabilidadesPuesto[]
+  RelPuestoEtiqueta     RelPuestoEtiqueta[]
   RelPuestosUbicaciones RelPuestosUbicaciones[]
+  RutaAlcances          RutaAlcance[]
   Vacantes              Vacantes[]
 
   @@index([IdNivelSalario], map: "FK_Puestos_NivelSalario")
@@ -401,9 +400,9 @@ model CatSites {
   RelPuestosUbicaciones         RelPuestosUbicaciones[]
   RelSitesHorarios              RelSitesHorarios[]
   RelUsuarioSite                RelUsuarioSite[]
-  Vacantes                      Vacantes[]
-  RutaAlcances                  RutaAlcance[]
   ReportesDc4                   ReporteDc4[]
+  RutaAlcances                  RutaAlcance[]
+  Vacantes                      Vacantes[]
 
   @@index([idTipoUbicacion], map: "FK_Sites_TipoUbicacion")
   @@index([idUnidadOperativa], map: "FK_Sites_UnidadOperativa")
@@ -459,7 +458,7 @@ model CompetenciasPuesto {
   idCompetenciaPuesto Int         @id @default(autoincrement())
   idPuesto            Int?
   Competencia         String?     @db.Text
-  CatPuestos          CatPuestos? @relation(fields: [idPuesto], references: [idPuesto], onDelete: NoAction, onUpdate: NoAction, map: "CompetenciasPuesto_ibfk_1")
+  CatPuestos          CatPuestos? @relation(fields: [idPuesto], references: [idPuesto], onDelete: Restrict, onUpdate: Restrict, map: "CompetenciasPuesto_ibfk_1")
 
   @@index([idPuesto], map: "idPuesto")
 }
@@ -477,7 +476,7 @@ model CriterioPreguntas {
   question             String               @db.Text
   expected_answer      String?              @db.Text
   order                Int?
-  EntrevistasCriterios EntrevistasCriterios @relation(fields: [criterio_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "CriterioPreguntas_ibfk_1")
+  EntrevistasCriterios EntrevistasCriterios @relation(fields: [criterio_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "CriterioPreguntas_ibfk_1")
 
   @@index([criterio_id], map: "criterio_id")
 }
@@ -533,7 +532,7 @@ model DomicilioEmpresas {
   fechaRegistro      DateTime?   @default(now()) @db.DateTime(0)
   usuarioRegistro    String?     @db.VarChar(100)
   idTenant           Int
-  CatEmpresas        CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "DomicilioEmpresas_ibfk_1")
+  CatEmpresas        CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "DomicilioEmpresas_ibfk_1")
 
   @@index([idEmpresa], map: "idEmpresa")
 }
@@ -544,8 +543,8 @@ model EntrevistaCriteriosEvaluacion {
   score                  Decimal?               @db.Decimal(5, 2)
   comment                String?                @db.Text
   interview_postulant_id String                 @db.Char(36)
-  EntrevistasCriterios   EntrevistasCriterios   @relation(fields: [criterio_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "EntrevistaCriteriosEvaluacion_ibfk_1")
-  EntrevistasPostulantes EntrevistasPostulantes @relation(fields: [interview_postulant_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_evaluacion_postulante")
+  EntrevistasCriterios   EntrevistasCriterios   @relation(fields: [criterio_id], references: [id], onUpdate: Restrict, map: "EntrevistaCriteriosEvaluacion_ibfk_1")
+  EntrevistasPostulantes EntrevistasPostulantes @relation(fields: [interview_postulant_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_evaluacion_postulante")
 
   @@unique([criterio_id, interview_postulant_id], map: "unique_criterio_postulante")
   @@index([interview_postulant_id], map: "fk_evaluacion_postulante")
@@ -567,8 +566,8 @@ model Entrevistas {
   location               String?                    @db.VarChar(255)
   comment                String?                    @db.Text
   active                 Boolean                    @default(true)
-  Agentes                Agentes?                   @relation(fields: [agent_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "Entrevistas_ibfk_1")
-  Vacantes               Vacantes?                  @relation(fields: [idVacante], references: [idVacante], onDelete: NoAction, onUpdate: NoAction, map: "Entrevistas_idVacante_fk")
+  Agentes                Agentes?                   @relation(fields: [agent_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "Entrevistas_ibfk_1")
+  Vacantes               Vacantes?                  @relation(fields: [idVacante], references: [idVacante], onDelete: Restrict, onUpdate: Restrict, map: "Entrevistas_idVacante_fk")
   EntrevistasCriterios   EntrevistasCriterios[]
   EntrevistasPostulantes EntrevistasPostulantes[]
 
@@ -586,7 +585,7 @@ model EntrevistasCriterios {
   order                         Int
   CriterioPreguntas             CriterioPreguntas[]
   EntrevistaCriteriosEvaluacion EntrevistaCriteriosEvaluacion[]
-  Entrevistas                   Entrevistas                     @relation(fields: [interview_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "EntrevistasCriterios_ibfk_1")
+  Entrevistas                   Entrevistas                     @relation(fields: [interview_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "EntrevistasCriterios_ibfk_1")
 
   @@index([interview_id], map: "interview_id")
 }
@@ -604,7 +603,7 @@ model EntrevistasPostulantes {
   location                      String?                         @db.Text
   metadata                      Json?
   EntrevistaCriteriosEvaluacion EntrevistaCriteriosEvaluacion[]
-  Entrevistas                   Entrevistas                     @relation(fields: [interview_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "EntrevistasPostulantes_ibfk_1")
+  Entrevistas                   Entrevistas                     @relation(fields: [interview_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "EntrevistasPostulantes_ibfk_1")
   EntrevistasResultados         EntrevistasResultados?
 
   @@index([interview_id], map: "interview_id")
@@ -619,14 +618,14 @@ model EntrevistasResultados {
   improvement_areas      String?                 @db.Text
   recommendations        String?                 @db.Text
   metadata               Json?
-  EntrevistasPostulantes EntrevistasPostulantes? @relation(fields: [interview_postulant_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "EntrevistasResultados_ibfk_1")
+  EntrevistasPostulantes EntrevistasPostulantes? @relation(fields: [interview_postulant_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "EntrevistasResultados_ibfk_1")
 }
 
 model FuncionesPuesto {
   idFuncionPuesto Int         @id @default(autoincrement())
   idPuesto        Int?
   Funcion         String?     @db.Text
-  CatPuestos      CatPuestos? @relation(fields: [idPuesto], references: [idPuesto], onDelete: NoAction, onUpdate: NoAction, map: "FuncionesPuesto_ibfk_1")
+  CatPuestos      CatPuestos? @relation(fields: [idPuesto], references: [idPuesto], onDelete: Restrict, onUpdate: Restrict, map: "FuncionesPuesto_ibfk_1")
 
   @@index([idPuesto], map: "idPuesto")
 }
@@ -637,7 +636,7 @@ model HabilidadesPuesto {
   Habilidad         String?     @db.Text
   Nivel             String?     @db.Text
   Tipo              String?     @db.VarChar(100)
-  CatPuestos        CatPuestos? @relation(fields: [idPuesto], references: [idPuesto], onDelete: NoAction, onUpdate: NoAction, map: "HabilidadesPuesto_ibfk_1")
+  CatPuestos        CatPuestos? @relation(fields: [idPuesto], references: [idPuesto], onDelete: Restrict, onUpdate: Restrict, map: "HabilidadesPuesto_ibfk_1")
 
   @@index([idPuesto], map: "idPuesto")
 }
@@ -697,8 +696,8 @@ model Integraciones {
   isConnected                Boolean?                   @default(false)
   createdAt                  DateTime?                  @default(now()) @db.DateTime(0)
   updatedAt                  DateTime?                  @default(now()) @db.DateTime(0)
-  CatEmpresas                CatEmpresas                @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "fk_integrations_empresa")
-  CatIntegracionesProvedores CatIntegracionesProvedores @relation(fields: [providerId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_integrations_provider")
+  CatEmpresas                CatEmpresas                @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "fk_integrations_empresa")
+  CatIntegracionesProvedores CatIntegracionesProvedores @relation(fields: [providerId], references: [id], onUpdate: Restrict, map: "fk_integrations_provider")
 
   @@unique([idEmpresa, providerId], map: "unique_empresa_provider")
   @@index([providerId], map: "fk_integrations_provider")
@@ -718,8 +717,8 @@ model NotificacionTipoCanales {
   notification_type_id     Int?
   channel_id               Int?
   enabled                  Boolean?                  @default(true)
-  CatTipoNotificacion      CatTipoNotificacion?      @relation(fields: [notification_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "NotificacionTipoCanales_ibfk_1")
-  CatCanalesNotificaciones CatCanalesNotificaciones? @relation(fields: [channel_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "NotificacionTipoCanales_ibfk_2")
+  CatTipoNotificacion      CatTipoNotificacion?      @relation(fields: [notification_type_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "NotificacionTipoCanales_ibfk_1")
+  CatCanalesNotificaciones CatCanalesNotificaciones? @relation(fields: [channel_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "NotificacionTipoCanales_ibfk_2")
 
   @@unique([notification_type_id, channel_id], map: "notification_type_id")
   @@index([channel_id], map: "channel_id")
@@ -731,19 +730,19 @@ model Notificaciones {
   notification_type_id   Int?
   title                  String?                  @db.VarChar(255)
   message                String?                  @db.Text
+  created_at             DateTime?                @default(now()) @db.Timestamp(0)
+  read_at                DateTime?                @db.Timestamp(0)
   idTenant               Int?
   idEmpresa              Int?
   Categoria              String?                  @db.VarChar(30)
   Prioridad              ComPrioridad             @default(NORMAL)
   DeepLink               String?                  @db.VarChar(500)
-  Destino                Json?
   OrigenTipo             String?                  @db.VarChar(40)
   OrigenId               String?                  @db.VarChar(40)
   ClaveAgrupacion        String?                  @db.VarChar(120)
   ExpiraEn               DateTime?                @db.DateTime(0)
-  created_at             DateTime?                @default(now()) @db.Timestamp(0)
-  read_at                DateTime?                @db.Timestamp(0)
-  CatTipoNotificacion    CatTipoNotificacion?     @relation(fields: [notification_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "Notificaciones_ibfk_2")
+  Destino                Json?
+  CatTipoNotificacion    CatTipoNotificacion?     @relation(fields: [notification_type_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "Notificaciones_ibfk_2")
   NotificacionesEntregas NotificacionesEntregas[]
 
   @@index([notification_type_id], map: "notification_type_id")
@@ -761,8 +760,8 @@ model NotificacionesEntregas {
   ProveedorMsgId           String?                  @db.VarChar(80)
   Intento                  Int                      @default(1)
   Costo                    Decimal?                 @db.Decimal(10, 4)
-  Notificaciones           Notificaciones           @relation(fields: [notification_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "NotificacionesEntregas_ibfk_1")
-  CatCanalesNotificaciones CatCanalesNotificaciones @relation(fields: [channel_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "NotificacionesEntregas_ibfk_2")
+  Notificaciones           Notificaciones           @relation(fields: [notification_id], references: [id], onUpdate: Restrict, map: "NotificacionesEntregas_ibfk_1")
+  CatCanalesNotificaciones CatCanalesNotificaciones @relation(fields: [channel_id], references: [id], onUpdate: Restrict, map: "NotificacionesEntregas_ibfk_2")
 
   @@index([channel_id], map: "channel_id")
   @@index([notification_id], map: "notification_id")
@@ -840,10 +839,11 @@ model PreferenciasNotificacionesUsuario {
   enabled                  Boolean?                 @default(true)
   created_at               DateTime?                @default(now()) @db.Timestamp(0)
   updated_at               DateTime?                @db.Timestamp(0)
-  auth_user                auth_user                @relation(fields: [user_uuid], references: [uuid], onDelete: NoAction, onUpdate: NoAction, map: "PreferenciasNotificacionesUsuario_ibfk_1")
-  CatCanalesNotificaciones CatCanalesNotificaciones @relation(fields: [channel_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "PreferenciasNotificacionesUsuario_ibfk_2")
+  auth_user                auth_user                @relation(fields: [user_uuid], references: [uuid], onUpdate: Restrict, map: "PreferenciasNotificacionesUsuario_ibfk_1")
+  CatCanalesNotificaciones CatCanalesNotificaciones @relation(fields: [channel_id], references: [id], onUpdate: Restrict, map: "PreferenciasNotificacionesUsuario_ibfk_2")
 
   @@unique([user_uuid, channel_id, categoria], map: "UK_PrefNotif_Usuario_Canal_Cat")
+  @@unique([user_uuid, channel_id], map: "user_uuid")
   @@index([channel_id], map: "channel_id")
 }
 
@@ -884,8 +884,8 @@ model RelUsuarioEmpresa {
   idUsuario     Int
   activo        Boolean?    @default(true)
   fechaRegistro DateTime?   @default(now()) @db.DateTime(0)
-  CatEmpresas   CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "RelUsuarioEmpresa_ibfk_1")
-  auth_user     auth_user   @relation(fields: [idUsuario], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "RelUsuarioEmpresa_ibfk_2")
+  CatEmpresas   CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "RelUsuarioEmpresa_ibfk_1")
+  auth_user     auth_user   @relation(fields: [idUsuario], references: [id], onUpdate: Restrict, map: "RelUsuarioEmpresa_ibfk_2")
 
   @@index([idEmpresa], map: "idEmpresa")
   @@index([idUsuario], map: "idUsuario")
@@ -930,8 +930,8 @@ model auth_group_permissions {
   id              BigInt          @id @default(autoincrement())
   group_id        Int
   permission_id   Int
-  auth_permission auth_permission @relation(fields: [permission_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "auth_group_permissio_permission_id_84c5c92e_fk_auth_perm")
-  auth_group      auth_group      @relation(fields: [group_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "auth_group_permissions_group_id_b120cbf9_fk_auth_group_id")
+  auth_permission auth_permission @relation(fields: [permission_id], references: [id], onUpdate: Restrict, map: "auth_group_permissio_permission_id_84c5c92e_fk_auth_perm")
+  auth_group      auth_group      @relation(fields: [group_id], references: [id], onUpdate: Restrict, map: "auth_group_permissions_group_id_b120cbf9_fk_auth_group_id")
 
   @@unique([group_id, permission_id], map: "auth_group_permissions_group_id_permission_id_0cd325b0_uniq")
   @@index([permission_id], map: "auth_group_permissio_permission_id_84c5c92e_fk_auth_perm")
@@ -943,7 +943,7 @@ model auth_permission {
   content_type_id            Int
   codename                   String                       @db.VarChar(100)
   auth_group_permissions     auth_group_permissions[]
-  django_content_type        django_content_type          @relation(fields: [content_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "auth_permission_content_type_id_2f476e4b_fk_django_co")
+  django_content_type        django_content_type          @relation(fields: [content_type_id], references: [id], onUpdate: Restrict, map: "auth_permission_content_type_id_2f476e4b_fk_django_co")
   auth_user_user_permissions auth_user_user_permissions[]
 
   @@unique([content_type_id, codename], map: "auth_permission_content_type_id_codename_01ab375a_uniq")
@@ -988,8 +988,8 @@ model auth_user_groups {
   id         BigInt     @id @default(autoincrement())
   user_id    Int
   group_id   Int
-  auth_group auth_group @relation(fields: [group_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "auth_user_groups_group_id_97559544_fk_auth_group_id")
-  auth_user  auth_user  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "auth_user_groups_user_id_6a12ed8b_fk_auth_user_id")
+  auth_group auth_group @relation(fields: [group_id], references: [id], onUpdate: Restrict, map: "auth_user_groups_group_id_97559544_fk_auth_group_id")
+  auth_user  auth_user  @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "auth_user_groups_user_id_6a12ed8b_fk_auth_user_id")
 
   @@unique([user_id, group_id], map: "auth_user_groups_user_id_group_id_94350c0c_uniq")
   @@index([group_id], map: "auth_user_groups_group_id_97559544_fk_auth_group_id")
@@ -999,8 +999,8 @@ model auth_user_user_permissions {
   id              BigInt          @id @default(autoincrement())
   user_id         Int
   permission_id   Int
-  auth_permission auth_permission @relation(fields: [permission_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "auth_user_user_permi_permission_id_1fbb5f2c_fk_auth_perm")
-  auth_user       auth_user       @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "auth_user_user_permissions_user_id_a95ead1b_fk_auth_user_id")
+  auth_permission auth_permission @relation(fields: [permission_id], references: [id], onUpdate: Restrict, map: "auth_user_user_permi_permission_id_1fbb5f2c_fk_auth_perm")
+  auth_user       auth_user       @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "auth_user_user_permissions_user_id_a95ead1b_fk_auth_user_id")
 
   @@unique([user_id, permission_id], map: "auth_user_user_permissions_user_id_permission_id_14a6b632_uniq")
   @@index([permission_id], map: "auth_user_user_permi_permission_id_1fbb5f2c_fk_auth_perm")
@@ -1024,8 +1024,8 @@ model django_admin_log {
   change_message      String               @db.LongText
   content_type_id     Int?
   user_id             Int
-  django_content_type django_content_type? @relation(fields: [content_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "django_admin_log_content_type_id_c4bce8eb_fk_django_co")
-  auth_user           auth_user            @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "django_admin_log_user_id_c564eba6_fk_auth_user_id")
+  django_content_type django_content_type? @relation(fields: [content_type_id], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "django_admin_log_content_type_id_c4bce8eb_fk_django_co")
+  auth_user           auth_user            @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "django_admin_log_user_id_c564eba6_fk_auth_user_id")
 
   @@index([content_type_id], map: "django_admin_log_content_type_id_c4bce8eb_fk_django_co")
   @@index([user_id], map: "django_admin_log_user_id_c564eba6_fk_auth_user_id")
@@ -1077,7 +1077,7 @@ model tokenUsuario {
   idUsuario       Int?
   token           String?    @db.VarChar(6)
   fechaGeneracion DateTime?  @default(now()) @db.Timestamp(0)
-  auth_user       auth_user? @relation(fields: [idUsuario], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "tokenUsuario_ibfk_1")
+  auth_user       auth_user? @relation(fields: [idUsuario], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "tokenUsuario_ibfk_1")
 
   @@index([idUsuario], map: "idUsuario")
 }
@@ -1111,9 +1111,10 @@ model CatRegistrosPatronales {
   PrimaRiesgo        Decimal     @default(0.50000) @db.Decimal(7, 5)
   Activo             Boolean?    @default(true)
   idTenant           Int         @default(0)
-  CatEmpresas        CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: Cascade, onUpdate: NoAction, map: "FK_RegPatronal_Empresa")
+  CatEmpresas        CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: Cascade, onUpdate: Restrict, map: "FK_RegPatronal_Empresa")
 
   @@unique([idEmpresa, RegistroPatronal], map: "UK_Registro_Patronal_Empresa")
+  @@index([idEmpresa], map: "FK_RegPatronal_Empresa")
 }
 
 /// This model or at least one of its fields has comments in the database, and requires an additional setup for migrations: Read more: https://pris.ly/d/database-comments
@@ -1154,7 +1155,6 @@ model Empleados {
   idEmpresa                                                                                  Int?
   idUsuario                                                                                  String?                            @db.VarChar(36)
   idPuesto                                                                                   Int?
-  idTipoPersonalOverride                                                                     Int?
   idJefeInmediato                                                                            Int?
   idSite                                                                                     Int?
   nombre                                                                                     String?                            @db.VarChar(100)
@@ -1186,20 +1186,25 @@ model Empleados {
   activo                                                                                     Boolean                            @default(true)
   artemisUserId                                                                              String?                            @db.VarChar(50)
   artemisSyncedAt                                                                            DateTime?                          @db.DateTime(0)
+  idTipoPersonalOverride                                                                     Int?
   ArchivosSolicitudes                                                                        ArchivosSolicitudes[]
   CalendarioLaboralEmpleado                                                                  CalendarioLaboralEmpleado[]
+  ComAcuses                                                                                  ComAcuses[]
+  ComAudienciaPersonas                                                                       ComAudienciaPersonas[]
+  ComDestinatarios                                                                           ComDestinatarios[]
+  ComPreguntas                                                                               ComPreguntas[]
+  ComRecordatoriosEnviados                                                                   ComRecordatoriosEnviados[]
   Contratos                                                                                  Contratos[]
-  CursoParticipantes                                                                         CursoParticipantes[]
   CursoConstanciasDc3                                                                        CursoConstanciaDc3[]
+  CursoParticipantes                                                                         CursoParticipantes[]
   CursoSesiones                                                                              CursoSesiones[]
-  RutaAsignaciones                                                                           RutaAsignacion[]
   DispositivosAsistencia                                                                     DispositivosAsistencia[]
   DocumentosGenerados                                                                        DocumentosGenerados[]
   EmpleadoIdentificadoresExternos                                                            EmpleadoIdentificadoresExternos[]
   CatPuestos                                                                                 CatPuestos?                        @relation(fields: [idPuesto], references: [idPuesto], onDelete: Restrict, map: "FK_Empleados_CatPuestos")
-  CatTiposPersonal                                                                           CatTiposPersonal?                  @relation(fields: [idTipoPersonalOverride], references: [idTipoPersonal], onDelete: Restrict, onUpdate: NoAction, map: "FK_Empleados_TipoPersonal")
   Empleados                                                                                  Empleados?                         @relation("EmpleadosToEmpleados", fields: [idJefeInmediato], references: [idEmpleado], map: "FK_Empleados_JefeInmediato")
   other_Empleados                                                                            Empleados[]                        @relation("EmpleadosToEmpleados")
+  CatTiposPersonal                                                                           CatTiposPersonal?                  @relation(fields: [idTipoPersonalOverride], references: [idTipoPersonal], onDelete: Restrict, onUpdate: Restrict, map: "FK_Empleados_TipoPersonal")
   auth_user                                                                                  auth_user?                         @relation(fields: [idUsuario], references: [uuid], map: "FK_Empleados_Usuarios")
   EmpleadosBiometricos                                                                       EmpleadosBiometricos?
   Expedientes                                                                                Expedientes[]
@@ -1211,6 +1216,7 @@ model Empleados {
   MovimientosInternos_MovimientosInternos_solicitadoPorIdEmpleadoToEmpleados                 MovimientosInternos[]              @relation("MovimientosInternos_solicitadoPorIdEmpleadoToEmpleados")
   PasosAprobacionIncidencia                                                                  PasosAprobacionIncidencia[]
   PasosAprobacionMovimientoInterno                                                           PasosAprobacionMovimientoInterno[]
+  PushTokens                                                                                 PushTokens[]
   RegistrosAsistencia_RegistrosAsistencia_idEmpleadoRegistraToEmpleados                      RegistrosAsistencia[]              @relation("RegistrosAsistencia_idEmpleadoRegistraToEmpleados")
   RegistrosAsistencia                                                                        RegistrosAsistencia[]
   RegistrosKioscoPorIdentificar_RegistrosKioscoPorIdentificar_idEmpleadoCandidatoToEmpleados RegistrosKioscoPorIdentificar[]    @relation("RegistrosKioscoPorIdentificar_idEmpleadoCandidatoToEmpleados")
@@ -1220,17 +1226,12 @@ model Empleados {
   RevisionesRegistroAsistencia_RevisionesRegistroAsistencia_idEmpleadoNuevoToEmpleados       RevisionesRegistroAsistencia[]     @relation("RevisionesRegistroAsistencia_idEmpleadoNuevoToEmpleados")
   RevisionesRegistroAsistencia_RevisionesRegistroAsistencia_idEmpleadoRevisorToEmpleados     RevisionesRegistroAsistencia[]     @relation("RevisionesRegistroAsistencia_idEmpleadoRevisorToEmpleados")
   RolePlayAsignaciones                                                                       RolePlayAsignaciones[]
+  RutaAsignaciones                                                                           RutaAsignacion[]
   SolicitudesIncidencias_SolicitudesIncidencias_idAprobadorToEmpleados                       SolicitudesIncidencias[]           @relation("SolicitudesIncidencias_idAprobadorToEmpleados")
   SolicitudesIncidencias_SolicitudesIncidencias_idEmpleadoToEmpleados                        SolicitudesIncidencias[]           @relation("SolicitudesIncidencias_idEmpleadoToEmpleados")
   SolicitudesIncidencias_SolicitudesIncidencias_solicitadoPorIdEmpleadoToEmpleados           SolicitudesIncidencias[]           @relation("SolicitudesIncidencias_solicitadoPorIdEmpleadoToEmpleados")
   Vacantes                                                                                   Vacantes[]
   Vacantes_Vacantes_idReclutadorAsignadoToEmpleados                                          Vacantes[]                         @relation("Vacantes_idReclutadorAsignadoToEmpleados")
-  ComAudienciaPersonas                                                                       ComAudienciaPersonas[]
-  ComDestinatarios                                                                           ComDestinatarios[]
-  ComAcuses                                                                                  ComAcuses[]
-  ComPreguntas                                                                               ComPreguntas[]
-  ComRecordatoriosEnviados                                                                   ComRecordatoriosEnviados[]
-  PushTokens                                                                                 PushTokens[]
 
   @@unique([idTenant, numeroEmpleado], map: "UK_Empleado_Tenant_Numero")
   @@index([idJefeInmediato], map: "FK_Empleados_JefeInmediato")
@@ -1276,7 +1277,7 @@ model RelRolPermisos {
   puedeActualizar Boolean    @default(false)
   puedeEliminar   Boolean    @default(false)
   activo          Boolean    @default(true)
-  CatModulos      CatModulos @relation(fields: [idModulo], references: [idModulo], onDelete: Cascade, onUpdate: NoAction, map: "fk_permiso_modulo")
+  CatModulos      CatModulos @relation(fields: [idModulo], references: [idModulo], onDelete: Cascade, onUpdate: Restrict, map: "fk_permiso_modulo")
   catroles        CatRoles   @relation(fields: [idRol], references: [idRol], onDelete: Cascade, map: "fk_permisos_roles")
 
   @@unique([idRol, idModulo], map: "idx_rol_modulo_v2")
@@ -1290,7 +1291,7 @@ model Vacantes {
   idUsuarioCreador                                   Int
   idPuesto                                           Int
   idSite                                             Int
-  idJefeInmediato                                    Int
+  idJefeInmediato                                    Int?
   Motivo                                             String?              @db.Text
   numeroVacantes                                     Int                  @default(1)
   SalarioMinimo                                      Decimal              @db.Decimal(10, 2)
@@ -1308,7 +1309,7 @@ model Vacantes {
   Postulaciones                                      Postulaciones[]
   CatEmpresas                                        CatEmpresas          @relation(fields: [idEmpresa], references: [idEmpresa], map: "fk_vacante_empresa")
   CatEstatusVacante                                  CatEstatusVacante    @relation(fields: [idEstatusVacante], references: [idEstatusVacante], map: "fk_vacante_estatus")
-  Empleados                                          Empleados            @relation(fields: [idJefeInmediato], references: [idEmpleado], map: "fk_vacante_jefe")
+  Empleados                                          Empleados?           @relation(fields: [idJefeInmediato], references: [idEmpleado], onDelete: Restrict, map: "fk_vacante_jefe")
   CatPuestos                                         CatPuestos           @relation(fields: [idPuesto], references: [idPuesto], map: "fk_vacante_puesto")
   Empleados_Vacantes_idReclutadorAsignadoToEmpleados Empleados?           @relation("Vacantes_idReclutadorAsignadoToEmpleados", fields: [idReclutadorAsignado], references: [idEmpleado], onDelete: Restrict, map: "fk_vacante_reclutador")
   CatSites                                           CatSites             @relation(fields: [idSite], references: [idSite], map: "fk_vacante_site")
@@ -1341,7 +1342,7 @@ model PlantillasDocumentos {
   idTipoDocumento     Int?
   campos              CamposPlantilla[]
   documentosGenerados DocumentosGenerados[]
-  TiposDocumento      TiposDocumento?       @relation(fields: [idTipoDocumento], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_plantilla_tipo_doc")
+  TiposDocumento      TiposDocumento?       @relation(fields: [idTipoDocumento], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_plantilla_tipo_doc")
 
   @@index([idEmpresa], map: "idx_plantilla_empresa")
   @@index([activa], map: "idx_plantilla_activa")
@@ -1429,8 +1430,8 @@ model CatRoles {
   idTenant           Int?
   descripcion        String               @db.VarChar(100)
   activo             Boolean              @default(true)
-  RelRolPermisos     RelRolPermisos[]
   RelRolComCapacidad RelRolComCapacidad[]
+  RelRolPermisos     RelRolPermisos[]
 }
 
 model RelUsuarioRol {
@@ -1460,8 +1461,8 @@ model SolicitudPuesto {
   comentarios               String?                   @db.Text
   fechaCreacion             DateTime                  @default(now()) @db.Timestamp(0)
   fechaActualizacion        DateTime?                 @default(now()) @db.Timestamp(0)
-  CatEstatusSolicitudPuesto CatEstatusSolicitudPuesto @relation(fields: [estatusId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_solicitud_estatus")
-  auth_user                 auth_user                 @relation(fields: [idUsuarioSolicita], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_solicitud_usuario")
+  CatEstatusSolicitudPuesto CatEstatusSolicitudPuesto @relation(fields: [estatusId], references: [id], onUpdate: Restrict, map: "fk_solicitud_estatus")
+  auth_user                 auth_user                 @relation(fields: [idUsuarioSolicita], references: [id], onUpdate: Restrict, map: "fk_solicitud_usuario")
 
   @@index([estatusId], map: "fk_solicitud_estatus")
   @@index([idEmpresa, estatusId], map: "idx_empresa_estatus")
@@ -1479,7 +1480,7 @@ model HistoricoMovimientos {
   descripcion   String     @db.Text
   detalles_json Json?
   fechaCreacion DateTime?  @default(now()) @db.Timestamp(0)
-  auth_user     auth_user? @relation(fields: [idUsuario], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "fk_historico_usuario")
+  auth_user     auth_user? @relation(fields: [idUsuario], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_historico_usuario")
 
   @@index([fechaCreacion], map: "idx_creado_at")
   @@index([tablaOrigen, idRegistro], map: "idx_polimorfico")
@@ -1630,7 +1631,7 @@ model MovimientosInternos {
   Empleados_MovimientosInternos_solicitadoPorIdEmpleadoToEmpleados Empleados                          @relation("MovimientosInternos_solicitadoPorIdEmpleadoToEmpleados", fields: [solicitadoPorIdEmpleado], references: [idEmpleado], map: "FK_MovInternos_Solicitante")
   CatTipoMovimiento                                                CatTipoMovimiento                  @relation(fields: [idTipoMovimiento], references: [idTipoMovimiento], map: "FK_MovInternos_TipoMovimiento")
   PasosAprobacionMovimientoInterno                                 PasosAprobacionMovimientoInterno[]
-  PlanesCarrera                                                    PlanCarreraColaborador[]
+  PlanCarreraColaborador                                           PlanCarreraColaborador[]
 
   @@index([idEmpleado], map: "FK_MovInternos_Empleado_idx")
   @@index([idAprobador], map: "FK_MovInternos_Aprobador_idx")
@@ -1651,7 +1652,7 @@ model RelPuestoRuta {
   antiguedadMinimaMeses Int?
   /// Ruta de propósito promocion que se exige para este camino. Null: cursos tipo 3 del destino.
   idRutaAprendizaje     Int?
-  RutaAprendizaje       RutaAprendizaje?  @relation(fields: [idRutaAprendizaje], references: [idRutaAprendizaje], onDelete: SetNull, onUpdate: NoAction, map: "FK_RelPuestoRuta_RutaAprendizaje")
+  RutaAprendizaje       RutaAprendizaje?  @relation(fields: [idRutaAprendizaje], references: [idRutaAprendizaje], onUpdate: Restrict, map: "FK_RelPuestoRuta_RutaAprendizaje")
 
   @@unique([idEmpresa, idPuestoOrigen, idPuestoDestino], map: "unique_ruta_origen_destino")
   @@index([idPuestoDestino], map: "idx_ruta_destino")
@@ -1675,8 +1676,8 @@ model PlanCarreraColaborador {
   idMovimiento          Int?
   /// Versión de la ruta de promoción con la que se evalúa. Queda fija.
   idVersionRuta         Int?
-  MovimientosInternos   MovimientosInternos? @relation(fields: [idMovimiento], references: [idMovimiento], onDelete: SetNull, onUpdate: NoAction, map: "FK_PlanCarrera_Movimiento")
-  RutaVersion           RutaVersion?         @relation(fields: [idVersionRuta], references: [idVersion], onDelete: SetNull, onUpdate: NoAction, map: "FK_PlanCarrera_VersionRuta")
+  MovimientosInternos   MovimientosInternos? @relation(fields: [idMovimiento], references: [idMovimiento], onUpdate: NoAction, map: "FK_PlanCarrera_Movimiento")
+  RutaVersion           RutaVersion?         @relation(fields: [idVersionRuta], references: [idVersion], onUpdate: NoAction, map: "FK_PlanCarrera_VersionRuta")
 
   @@unique([idEmpleado, idRuta], map: "unique_empleado_ruta")
   @@index([idRuta], map: "idx_plan_ruta")
@@ -1718,7 +1719,7 @@ model CursoAsistencias {
   fechaHoraRegistro DateTime                         @default(now()) @db.DateTime(0)
   metodoRegistro    CursoAsistencias_metodoRegistro? @default(qr_autoatendido)
   ipRegistro        String?                          @db.VarChar(45)
-  CursoFechasClase  CursoFechasClase                 @relation(fields: [idFechaClase], references: [idFechaClase], onDelete: Cascade, onUpdate: NoAction, map: "fk_asist_fechaclase")
+  CursoFechasClase  CursoFechasClase                 @relation(fields: [idFechaClase], references: [idFechaClase], onDelete: Cascade, onUpdate: Restrict, map: "fk_asist_fechaclase")
 
   @@unique([idFechaClase, idEmpleado], map: "uk_clase_empleado")
 }
@@ -1732,7 +1733,7 @@ model CursoFechasClase {
   estatus          CursoFechasClase_estatus? @default(programada)
   creadoEn         DateTime?                 @default(now()) @db.Timestamp(0)
   CursoAsistencias CursoAsistencias[]
-  CursoSesiones    CursoSesiones             @relation(fields: [idSesion], references: [idSesion], onDelete: Cascade, onUpdate: NoAction, map: "fk_fechas_sesion")
+  CursoSesiones    CursoSesiones             @relation(fields: [idSesion], references: [idSesion], onDelete: Cascade, onUpdate: Restrict, map: "fk_fechas_sesion")
 
   @@index([idSesion], map: "fk_fechas_sesion")
 }
@@ -1749,15 +1750,15 @@ model CursoParticipantes {
   /// en CursoSeguimientoParticipante.fechaConclusion.
   fechaLimite                     DateTime?                             @db.Date
   CursoBitacoraActividad          CursoBitacoraActividad[]
+  CursoConstanciaDc3              CursoConstanciaDc3?
   CursoIntentosQuiz               CursoIntentosQuiz[]
   CursoLeccionProgresos           CursoLeccionProgresos[]
   Empleados                       Empleados                             @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, map: "fk_curso_participantes_empleado")
-  CursoSesiones                   CursoSesiones                         @relation(fields: [idSesion], references: [idSesion], onDelete: Cascade, onUpdate: NoAction, map: "fk_part_sesion")
+  CursoSesiones                   CursoSesiones                         @relation(fields: [idSesion], references: [idSesion], onDelete: Cascade, onUpdate: Restrict, map: "fk_part_sesion")
   CursoScormProgresos             CursoScormProgresos?
   CursoSeguimientoParticipante    CursoSeguimientoParticipante?
   RutaAsignacionCursos            RutaAsignacionCurso[]                 @relation("RutaCursoInscripcion")
   RutaAsignacionCursosReconocidos RutaAsignacionCurso[]                 @relation("RutaCursoReconocido")
-  CursoConstanciaDc3              CursoConstanciaDc3?
 
   @@unique([idSesion, idEmpleado], map: "uk_sesion_empleado")
   @@index([idEmpleado], map: "idx_curso_participantes_empleado")
@@ -1779,14 +1780,14 @@ model CursoSesiones {
   minutosToleranciaQr        Int                          @default(15)
   porcentajeAsistenciaMinimo Decimal?                     @default(80.00) @db.Decimal(5, 2)
   estatus                    CursoSesiones_estatus        @default(programado)
+  creadoEn                   DateTime?                    @default(now()) @db.Timestamp(0)
   /// Sesión siempre abierta de un curso asíncrono: fechaFinPeriodo queda null.
   /// No entra en las listas de sesiones de RH salvo el filtro «permanentes».
   esPermanente               Boolean                      @default(false)
-  creadoEn                   DateTime?                    @default(now()) @db.Timestamp(0)
   CursoContenidos            CursoContenidos?
   CursoFechasClase           CursoFechasClase[]
   CursoParticipantes         CursoParticipantes[]
-  CatCursos                  CatCursos                    @relation(fields: [idCurso], references: [idCursos], onDelete: NoAction, onUpdate: NoAction, map: "fk_sesion_curso")
+  CatCursos                  CatCursos                    @relation(fields: [idCurso], references: [idCursos], onUpdate: Restrict, map: "fk_sesion_curso")
   Empleados                  Empleados?                   @relation(fields: [idEmpleadoInstructor], references: [idEmpleado], map: "fk_sesion_empleado_instructor")
 
   @@index([idCurso], map: "fk_sesion_curso")
@@ -1884,8 +1885,8 @@ model CatUnidadesOperativas {
   UsuarioRegistro     String?       @db.VarChar(100)
   idTenant            Int           @default(0)
   CatSites            CatSites[]
-  RutaAlcances        RutaAlcance[]
   CatEmpresas         CatEmpresas   @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: Cascade, map: "FK_UnidadesOperativas_Empresas")
+  RutaAlcances        RutaAlcance[]
 
   @@index([idEmpresa], map: "FK_UnidadesOperativas_Empresas")
 }
@@ -1933,7 +1934,7 @@ model EvaluationCriteria {
   PuntosMaximos               Int
   Orden                       Int
   Tipo                        String                        @db.VarChar(20)
-  RolePlays                   RolePlays                     @relation(fields: [idRolePlay], references: [idRolePlay], onDelete: NoAction, onUpdate: NoAction, map: "FK_EvalCriteria_RolePlay")
+  RolePlays                   RolePlays                     @relation(fields: [idRolePlay], references: [idRolePlay], onUpdate: Restrict, map: "FK_EvalCriteria_RolePlay")
   RolePlayEvaluacionCriterios RolePlayEvaluacionCriterios[]
 
   @@index([idRolePlay], map: "idx_evalcriteria_idRolePlay")
@@ -1962,8 +1963,8 @@ model RolePlayEvaluacionCriterios {
   OverrideBy           Int?
   OverrideAt           DateTime?            @db.DateTime(0)
   ComentarioSupervisor String?              @db.Text
-  EvaluationCriteria   EvaluationCriteria   @relation(fields: [idCriterio], references: [idCriterio], onDelete: NoAction, onUpdate: NoAction, map: "FK_RolePlayEvalCrit_Criterio")
-  RolePlayEvaluaciones RolePlayEvaluaciones @relation(fields: [idEvaluacion], references: [idEvaluacion], onDelete: NoAction, onUpdate: NoAction, map: "FK_RolePlayEvalCrit_Evaluacion")
+  EvaluationCriteria   EvaluationCriteria   @relation(fields: [idCriterio], references: [idCriterio], onUpdate: Restrict, map: "FK_RolePlayEvalCrit_Criterio")
+  RolePlayEvaluaciones RolePlayEvaluaciones @relation(fields: [idEvaluacion], references: [idEvaluacion], onUpdate: Restrict, map: "FK_RolePlayEvalCrit_Evaluacion")
 
   @@index([idCriterio], map: "idx_roleevalcrit_idCriterio")
   @@index([idEvaluacion], map: "idx_roleevalcrit_idEvaluacion")
@@ -1982,7 +1983,7 @@ model RolePlayEvaluaciones {
   Recomendaciones             Json?
   FechaEvaluacion             DateTime?                     @default(now()) @db.DateTime(0)
   RolePlayEvaluacionCriterios RolePlayEvaluacionCriterios[]
-  RolePlayLlamadas            RolePlayLlamadas              @relation(fields: [idLlamada], references: [idLlamada], onDelete: NoAction, onUpdate: NoAction, map: "FK_RolePlayEvaluaciones_Llamada")
+  RolePlayLlamadas            RolePlayLlamadas              @relation(fields: [idLlamada], references: [idLlamada], onUpdate: Restrict, map: "FK_RolePlayEvaluaciones_Llamada")
 
   @@index([idTenant], map: "idx_roleevaluaciones_idTenant")
 }
@@ -1999,7 +2000,7 @@ model RolePlayLlamadas {
   FechaFin              DateTime?             @db.DateTime(0)
   FechaRegistro         DateTime?             @default(now()) @db.DateTime(0)
   RolePlayEvaluaciones  RolePlayEvaluaciones?
-  RolePlays             RolePlays             @relation(fields: [idRolePlay], references: [idRolePlay], onDelete: NoAction, onUpdate: NoAction, map: "FK_RolePlayLlamadas_RolePlay")
+  RolePlays             RolePlays             @relation(fields: [idRolePlay], references: [idRolePlay], onUpdate: Restrict, map: "FK_RolePlayLlamadas_RolePlay")
 
   @@index([idRolePlay], map: "idx_rolellamadas_idRolePlay")
   @@index([idTenant], map: "idx_rolellamadas_idTenant")
@@ -2041,8 +2042,8 @@ model RolePlayAsignaciones {
   idUsuarioAsigno    Int
   FechaRegistro      DateTime? @default(now()) @db.DateTime(0)
   FechaActualizacion DateTime? @db.DateTime(0)
-  Empleados          Empleados @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: NoAction, map: "FK_RolePlayAsignaciones_Empleado")
-  RolePlays          RolePlays @relation(fields: [idRolePlay], references: [idRolePlay], onDelete: NoAction, onUpdate: NoAction, map: "FK_RolePlayAsignaciones_RolePlay")
+  Empleados          Empleados @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: Restrict, map: "FK_RolePlayAsignaciones_Empleado")
+  RolePlays          RolePlays @relation(fields: [idRolePlay], references: [idRolePlay], onUpdate: Restrict, map: "FK_RolePlayAsignaciones_RolePlay")
 
   @@unique([idRolePlay, idEmpleado], map: "UK_RolePlayAsignaciones_RolePlay_Empleado")
   @@index([idEmpleado], map: "idx_roleasig_idEmpleado")
@@ -2125,7 +2126,7 @@ model JornadasEmpleado {
   horaFinComidaReal      DateTime?                       @db.DateTime(0)
   minutosComida          Int                             @default(0)
   minutosComidaExcedidos Int                             @default(0)
-  Empleados              Empleados                       @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: NoAction, map: "FK_Jornadas_Empleados")
+  Empleados              Empleados                       @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: Restrict, map: "FK_Jornadas_Empleados")
   RegistrosAsistencia    RegistrosAsistencia[]
 
   @@unique([idEmpleado, fecha], map: "UK_Jornada_Empleado_Fecha")
@@ -2181,11 +2182,11 @@ model RegistrosAsistencia {
   motivoFueraGeocerca                                         String?                                  @db.VarChar(255)
   versionApp                                                  String?                                  @db.VarChar(20)
   zonaHoraria                                                 String?                                  @db.VarChar(50)
-  Empleados_RegistrosAsistencia_idEmpleadoRegistraToEmpleados Empleados?                               @relation("RegistrosAsistencia_idEmpleadoRegistraToEmpleados", fields: [idEmpleadoRegistra], references: [idEmpleado], onUpdate: NoAction, map: "FK_Registros_EmpleadoRegistra")
-  Empleados                                                   Empleados                                @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: NoAction, map: "FK_Registros_Empleados")
-  JornadasEmpleado                                            JornadasEmpleado?                        @relation(fields: [idJornada], references: [idJornada], onUpdate: NoAction, map: "FK_Registros_Jornadas")
-  KioscosAsistencia                                           KioscosAsistencia?                       @relation(fields: [idKiosco], references: [idKiosco], onUpdate: NoAction, map: "FK_Registros_Kiosco")
-  RegistrosAsistencia                                         RegistrosAsistencia?                     @relation("RegistrosAsistenciaToRegistrosAsistencia", fields: [idRegistroOrigen], references: [idRegistro], onUpdate: NoAction, map: "FK_Registros_Origen")
+  Empleados_RegistrosAsistencia_idEmpleadoRegistraToEmpleados Empleados?                               @relation("RegistrosAsistencia_idEmpleadoRegistraToEmpleados", fields: [idEmpleadoRegistra], references: [idEmpleado], onUpdate: Restrict, map: "FK_Registros_EmpleadoRegistra")
+  Empleados                                                   Empleados                                @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: Restrict, map: "FK_Registros_Empleados")
+  JornadasEmpleado                                            JornadasEmpleado?                        @relation(fields: [idJornada], references: [idJornada], onUpdate: Restrict, map: "FK_Registros_Jornadas")
+  KioscosAsistencia                                           KioscosAsistencia?                       @relation(fields: [idKiosco], references: [idKiosco], onUpdate: Restrict, map: "FK_Registros_Kiosco")
+  RegistrosAsistencia                                         RegistrosAsistencia?                     @relation("RegistrosAsistenciaToRegistrosAsistencia", fields: [idRegistroOrigen], references: [idRegistro], onUpdate: Restrict, map: "FK_Registros_Origen")
   other_RegistrosAsistencia                                   RegistrosAsistencia[]                    @relation("RegistrosAsistenciaToRegistrosAsistencia")
   auth_user                                                   auth_user?                               @relation(fields: [idUsuarioRegistro], references: [uuid], map: "FK_Registros_Usuario")
   RegistrosKioscoPorIdentificar                               RegistrosKioscoPorIdentificar?
@@ -2315,7 +2316,7 @@ model DispositivosAsistencia {
   usuarioAprobacion        String?                        @db.VarChar(100)
   ultimoUso                DateTime?                      @db.DateTime(0)
   activo                   Boolean                        @default(true)
-  Empleados                Empleados                      @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: NoAction, map: "FK_Dispositivo_Empleado")
+  Empleados                Empleados                      @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: Restrict, map: "FK_Dispositivo_Empleado")
 
   @@unique([idTenant, identificadorDispositivo], map: "UK_Dispositivo_Tenant_Ident")
   @@index([idEmpleado, estatus], map: "IDX_Dispositivo_Empleado")
@@ -2338,7 +2339,7 @@ model AsistenciaEvidencias {
   fechaRegistro                 DateTime                        @default(now()) @db.DateTime(0)
   consumida                     Boolean                         @default(false)
   fechaPurga                    DateTime?                       @db.Date
-  KioscosAsistencia             KioscosAsistencia?              @relation(fields: [idKiosco], references: [idKiosco], onUpdate: NoAction, map: "FK_Evidencia_Kiosco")
+  KioscosAsistencia             KioscosAsistencia?              @relation(fields: [idKiosco], references: [idKiosco], onUpdate: Restrict, map: "FK_Evidencia_Kiosco")
   RegistrosKioscoPorIdentificar RegistrosKioscoPorIdentificar[]
 
   @@index([idEmpleado, consumida], map: "IDX_Evidencia_Empleado")
@@ -2402,8 +2403,8 @@ model CursoBitacoraActividad {
   tipoEvento         CursoBitacoraActividad_tipoEvento
   detalle            Json?
   fechaEvento        DateTime                          @db.DateTime(0)
-  CursoLecciones     CursoLecciones?                   @relation(fields: [idLeccion], references: [idLeccion], onUpdate: NoAction, map: "fk_bitacora_leccion")
-  CursoParticipantes CursoParticipantes                @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: NoAction, map: "fk_bitacora_participante")
+  CursoLecciones     CursoLecciones?                   @relation(fields: [idLeccion], references: [idLeccion], onUpdate: Restrict, map: "fk_bitacora_leccion")
+  CursoParticipantes CursoParticipantes                @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: Restrict, map: "fk_bitacora_participante")
 
   @@index([idLeccion], map: "idx_bitacora_leccion")
   @@index([idParticipante, fechaEvento], map: "idx_bitacora_participante_fecha")
@@ -2424,7 +2425,7 @@ model CursoContenidos {
   activo             Boolean                       @default(true)
   creadoEn           DateTime?                     @default(now()) @db.Timestamp(0)
   actualizadoEn      DateTime?                     @default(now()) @db.Timestamp(0)
-  CursoSesiones      CursoSesiones                 @relation(fields: [idSesion], references: [idSesion], onDelete: Cascade, onUpdate: NoAction, map: "fk_contenido_sesion")
+  CursoSesiones      CursoSesiones                 @relation(fields: [idSesion], references: [idSesion], onDelete: Cascade, onUpdate: Restrict, map: "fk_contenido_sesion")
   CursoModulos       CursoModulos[]
   CursoPaquetesScorm CursoPaquetesScorm?
 
@@ -2445,8 +2446,8 @@ model CursoIntentosQuiz {
   respuestas          Json
   tipoIntento         CursoIntentosQuiz_tipoIntento
   fechaIntento        DateTime                      @db.DateTime(0)
-  CursoLecciones      CursoLecciones                @relation(fields: [idLeccion], references: [idLeccion], onDelete: Cascade, onUpdate: NoAction, map: "fk_intento_leccion")
-  CursoParticipantes  CursoParticipantes            @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: NoAction, map: "fk_intento_participante")
+  CursoLecciones      CursoLecciones                @relation(fields: [idLeccion], references: [idLeccion], onDelete: Cascade, onUpdate: Restrict, map: "fk_intento_leccion")
+  CursoParticipantes  CursoParticipantes            @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: Restrict, map: "fk_intento_participante")
 
   @@index([idLeccion], map: "idx_intento_leccion")
   @@index([idParticipante, idLeccion], map: "idx_intento_participante_leccion")
@@ -2463,8 +2464,8 @@ model CursoLeccionProgresos {
   fechaCompletado    DateTime?          @db.DateTime(0)
   creadoEn           DateTime?          @default(now()) @db.Timestamp(0)
   actualizadoEn      DateTime?          @default(now()) @db.Timestamp(0)
-  CursoLecciones     CursoLecciones     @relation(fields: [idLeccion], references: [idLeccion], onDelete: Cascade, onUpdate: NoAction, map: "fk_progreso_leccion")
-  CursoParticipantes CursoParticipantes @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: NoAction, map: "fk_progreso_participante")
+  CursoLecciones     CursoLecciones     @relation(fields: [idLeccion], references: [idLeccion], onDelete: Cascade, onUpdate: Restrict, map: "fk_progreso_leccion")
+  CursoParticipantes CursoParticipantes @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: Restrict, map: "fk_progreso_participante")
 
   @@unique([idParticipante, idLeccion], map: "uk_participante_leccion")
   @@index([idLeccion], map: "idx_progreso_leccion")
@@ -2492,7 +2493,7 @@ model CursoLecciones {
   CursoBitacoraActividad CursoBitacoraActividad[]
   CursoIntentosQuiz      CursoIntentosQuiz[]
   CursoLeccionProgresos  CursoLeccionProgresos[]
-  CursoModulos           CursoModulos                @relation(fields: [idCursoModulo], references: [idCursoModulo], onDelete: Cascade, onUpdate: NoAction, map: "fk_leccion_modulo")
+  CursoModulos           CursoModulos                @relation(fields: [idCursoModulo], references: [idCursoModulo], onDelete: Cascade, onUpdate: Restrict, map: "fk_leccion_modulo")
 
   @@index([idCursoModulo, orden], map: "idx_leccion_modulo_orden")
   @@index([idTenant], map: "idx_leccion_tenant")
@@ -2507,7 +2508,7 @@ model CursoModulos {
   orden           Int              @default(0)
   creadoEn        DateTime?        @default(now()) @db.Timestamp(0)
   CursoLecciones  CursoLecciones[]
-  CursoContenidos CursoContenidos  @relation(fields: [idContenido], references: [idContenido], onDelete: Cascade, onUpdate: NoAction, map: "fk_modulo_contenido")
+  CursoContenidos CursoContenidos  @relation(fields: [idContenido], references: [idContenido], onDelete: Cascade, onUpdate: Restrict, map: "fk_modulo_contenido")
 
   @@index([idContenido, orden], map: "idx_modulo_contenido_orden")
   @@index([idTenant], map: "idx_modulo_tenant")
@@ -2523,7 +2524,7 @@ model CursoPaquetesScorm {
   rutaArchivo         String                     @db.VarChar(500)
   nombreArchivo       String?                    @db.VarChar(255)
   creadoEn            DateTime?                  @default(now()) @db.Timestamp(0)
-  CursoContenidos     CursoContenidos            @relation(fields: [idContenido], references: [idContenido], onDelete: Cascade, onUpdate: NoAction, map: "fk_scorm_contenido")
+  CursoContenidos     CursoContenidos            @relation(fields: [idContenido], references: [idContenido], onDelete: Cascade, onUpdate: Restrict, map: "fk_scorm_contenido")
   CursoScormProgresos CursoScormProgresos[]
 
   @@index([idTenant], map: "idx_scorm_tenant")
@@ -2546,7 +2547,7 @@ model CursoSeguimientoParticipante {
   totalIntentosMejora       Int                @default(0)
   calificacionPrimerIntento Decimal?           @db.Decimal(5, 2)
   actualizadoEn             DateTime?          @default(now()) @db.Timestamp(0)
-  CursoParticipantes        CursoParticipantes @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: NoAction, map: "fk_seguimiento_participante")
+  CursoParticipantes        CursoParticipantes @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: Restrict, map: "fk_seguimiento_participante")
 
   @@index([idTenant], map: "idx_seguimiento_tenant")
 }
@@ -2586,34 +2587,11 @@ model CursoScormProgresos {
   fechaUltimoGuardado DateTime?          @db.DateTime(0)
   creadoEn            DateTime?          @default(now()) @db.Timestamp(0)
   actualizadoEn       DateTime?          @default(now()) @db.Timestamp(0)
-  CursoPaquetesScorm  CursoPaquetesScorm @relation(fields: [idPaqueteScorm], references: [idPaqueteScorm], onDelete: Cascade, onUpdate: NoAction, map: "fk_scorm_progreso_paquete")
-  CursoParticipantes  CursoParticipantes @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: NoAction, map: "fk_scorm_progreso_participante")
+  CursoPaquetesScorm  CursoPaquetesScorm @relation(fields: [idPaqueteScorm], references: [idPaqueteScorm], onDelete: Cascade, onUpdate: Restrict, map: "fk_scorm_progreso_paquete")
+  CursoParticipantes  CursoParticipantes @relation(fields: [idParticipante], references: [idParticipante], onDelete: Cascade, onUpdate: Restrict, map: "fk_scorm_progreso_participante")
 
   @@index([idPaqueteScorm], map: "idx_scorm_progreso_paquete")
   @@index([idTenant], map: "idx_scorm_progreso_tenant")
-}
-
-model CursoLogrosEmpleado {
-  idLogro        Int       @id @default(autoincrement())
-  idTenant       Int
-  idEmpresa      Int
-  idEmpleado     Int
-  codigo         String    @db.VarChar(40)
-  fechaObtencion DateTime  @db.DateTime(0)
-  vistoEn        DateTime? @db.DateTime(0)
-
-  @@unique([idEmpleado, codigo], map: "uk_logro_empleado")
-  @@index([idTenant], map: "idx_logro_tenant")
-}
-
-model CursoTiempoDiario {
-  idParticipante Int
-  fecha          DateTime @db.Date
-  idTenant       Int
-  segundos       Int      @default(0)
-
-  @@id([idParticipante, fecha])
-  @@index([idTenant], map: "idx_tiempo_tenant")
 }
 
 model SolicitudesIncidencias {
@@ -2747,7 +2725,7 @@ model EmpleadosBiometricos {
   usuarioRegistro        String?   @db.VarChar(250)
   fechaRegistro          DateTime  @default(now()) @db.DateTime(0)
   fechaActualizacion     DateTime  @default(now()) @db.DateTime(0)
-  Empleados              Empleados @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: NoAction, map: "fk_empleado_biometrico_empleado")
+  Empleados              Empleados @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, onUpdate: Restrict, map: "fk_empleado_biometrico_empleado")
 
   @@index([idEmpresa], map: "idx_empleado_biometrico_empresa")
 }
@@ -2806,7 +2784,7 @@ model KioscoCodigosActivacion {
   invalidadoEn      DateTime?         @db.DateTime(0)
   intentosFallidos  Int               @default(0)
   fechaCreacion     DateTime          @default(now()) @db.DateTime(0)
-  KioscosAsistencia KioscosAsistencia @relation(fields: [idKiosco], references: [idKiosco], onDelete: Cascade, onUpdate: NoAction, map: "FK_KioscoCodigo_Kiosco")
+  KioscosAsistencia KioscosAsistencia @relation(fields: [idKiosco], references: [idKiosco], onDelete: Cascade, onUpdate: Restrict, map: "FK_KioscoCodigo_Kiosco")
 
   @@index([expiraEn, usadoEn], map: "IDX_KioscoCodigo_Expiracion")
   @@index([idKiosco], map: "IDX_KioscoCodigo_Kiosco")
@@ -2884,13 +2862,13 @@ model RegistrosKioscoPorIdentificar {
   idEmpleadoRevisor                                                      Int?
   fechaResolucion                                                        DateTime?                                    @db.DateTime(0)
   fechaCreacion                                                          DateTime                                     @default(now()) @db.DateTime(0)
-  Empleados_RegistrosKioscoPorIdentificar_idEmpleadoCandidatoToEmpleados Empleados?                                   @relation("RegistrosKioscoPorIdentificar_idEmpleadoCandidatoToEmpleados", fields: [idEmpleadoCandidato], references: [idEmpleado], onUpdate: NoAction, map: "FK_KioscoIdentificar_Candidato")
-  Empleados_RegistrosKioscoPorIdentificar_idEmpleadoAsignadoToEmpleados  Empleados?                                   @relation("RegistrosKioscoPorIdentificar_idEmpleadoAsignadoToEmpleados", fields: [idEmpleadoAsignado], references: [idEmpleado], onUpdate: NoAction, map: "FK_KioscoIdentificar_EmpleadoAsignado")
-  AsistenciaEvidencias                                                   AsistenciaEvidencias?                        @relation(fields: [idEvidencia], references: [idEvidencia], onUpdate: NoAction, map: "FK_KioscoIdentificar_Evidencia")
-  KioscosAsistencia                                                      KioscosAsistencia                            @relation(fields: [idKiosco], references: [idKiosco], onUpdate: NoAction, map: "FK_KioscoIdentificar_Kiosco")
-  RegistrosAsistencia                                                    RegistrosAsistencia?                         @relation(fields: [idRegistroGenerado], references: [idRegistro], onUpdate: NoAction, map: "FK_KioscoIdentificar_Registro")
-  Empleados_RegistrosKioscoPorIdentificar_idEmpleadoRevisorToEmpleados   Empleados?                                   @relation("RegistrosKioscoPorIdentificar_idEmpleadoRevisorToEmpleados", fields: [idEmpleadoRevisor], references: [idEmpleado], onUpdate: NoAction, map: "FK_KioscoIdentificar_Revisor")
-  CatSites                                                               CatSites?                                    @relation(fields: [idSite], references: [idSite], onDelete: Restrict, onUpdate: NoAction, map: "FK_KioscoIdentificar_Site")
+  Empleados_RegistrosKioscoPorIdentificar_idEmpleadoCandidatoToEmpleados Empleados?                                   @relation("RegistrosKioscoPorIdentificar_idEmpleadoCandidatoToEmpleados", fields: [idEmpleadoCandidato], references: [idEmpleado], onUpdate: Restrict, map: "FK_KioscoIdentificar_Candidato")
+  Empleados_RegistrosKioscoPorIdentificar_idEmpleadoAsignadoToEmpleados  Empleados?                                   @relation("RegistrosKioscoPorIdentificar_idEmpleadoAsignadoToEmpleados", fields: [idEmpleadoAsignado], references: [idEmpleado], onUpdate: Restrict, map: "FK_KioscoIdentificar_EmpleadoAsignado")
+  AsistenciaEvidencias                                                   AsistenciaEvidencias?                        @relation(fields: [idEvidencia], references: [idEvidencia], onUpdate: Restrict, map: "FK_KioscoIdentificar_Evidencia")
+  KioscosAsistencia                                                      KioscosAsistencia                            @relation(fields: [idKiosco], references: [idKiosco], onUpdate: Restrict, map: "FK_KioscoIdentificar_Kiosco")
+  RegistrosAsistencia                                                    RegistrosAsistencia?                         @relation(fields: [idRegistroGenerado], references: [idRegistro], onUpdate: Restrict, map: "FK_KioscoIdentificar_Registro")
+  Empleados_RegistrosKioscoPorIdentificar_idEmpleadoRevisorToEmpleados   Empleados?                                   @relation("RegistrosKioscoPorIdentificar_idEmpleadoRevisorToEmpleados", fields: [idEmpleadoRevisor], references: [idEmpleado], onUpdate: Restrict, map: "FK_KioscoIdentificar_Revisor")
+  CatSites                                                               CatSites?                                    @relation(fields: [idSite], references: [idSite], onDelete: Restrict, onUpdate: Restrict, map: "FK_KioscoIdentificar_Site")
   RevisionesRegistroAsistencia                                           RevisionesRegistroAsistencia[]
 
   @@index([idEmpleadoAsignado], map: "FK_KioscoIdentificar_EmpleadoAsignado")
@@ -2917,11 +2895,11 @@ model RevisionesRegistroAsistencia {
   motivo                                                              String?                             @db.VarChar(500)
   idEmpleadoRevisor                                                   Int?
   fechaRevision                                                       DateTime                            @default(now()) @db.DateTime(0)
-  Empleados_RevisionesRegistroAsistencia_idEmpleadoNuevoToEmpleados   Empleados?                          @relation("RevisionesRegistroAsistencia_idEmpleadoNuevoToEmpleados", fields: [idEmpleadoNuevo], references: [idEmpleado], onUpdate: NoAction, map: "FK_Revision_EmpleadoNuevo")
-  RegistrosKioscoPorIdentificar                                       RegistrosKioscoPorIdentificar?      @relation(fields: [idPorIdentificar], references: [idPorIdentificar], onUpdate: NoAction, map: "FK_Revision_Identificar")
-  KioscosAsistencia                                                   KioscosAsistencia                   @relation(fields: [idKiosco], references: [idKiosco], onUpdate: NoAction, map: "FK_Revision_Kiosco")
-  RegistrosAsistencia                                                 RegistrosAsistencia?                @relation(fields: [idRegistro], references: [idRegistro], onUpdate: NoAction, map: "FK_Revision_Registro")
-  Empleados_RevisionesRegistroAsistencia_idEmpleadoRevisorToEmpleados Empleados?                          @relation("RevisionesRegistroAsistencia_idEmpleadoRevisorToEmpleados", fields: [idEmpleadoRevisor], references: [idEmpleado], onUpdate: NoAction, map: "FK_Revision_Revisor")
+  Empleados_RevisionesRegistroAsistencia_idEmpleadoNuevoToEmpleados   Empleados?                          @relation("RevisionesRegistroAsistencia_idEmpleadoNuevoToEmpleados", fields: [idEmpleadoNuevo], references: [idEmpleado], onUpdate: Restrict, map: "FK_Revision_EmpleadoNuevo")
+  RegistrosKioscoPorIdentificar                                       RegistrosKioscoPorIdentificar?      @relation(fields: [idPorIdentificar], references: [idPorIdentificar], onUpdate: Restrict, map: "FK_Revision_Identificar")
+  KioscosAsistencia                                                   KioscosAsistencia                   @relation(fields: [idKiosco], references: [idKiosco], onUpdate: Restrict, map: "FK_Revision_Kiosco")
+  RegistrosAsistencia                                                 RegistrosAsistencia?                @relation(fields: [idRegistro], references: [idRegistro], onUpdate: Restrict, map: "FK_Revision_Registro")
+  Empleados_RevisionesRegistroAsistencia_idEmpleadoRevisorToEmpleados Empleados?                          @relation("RevisionesRegistroAsistencia_idEmpleadoRevisorToEmpleados", fields: [idEmpleadoRevisor], references: [idEmpleado], onUpdate: Restrict, map: "FK_Revision_Revisor")
 
   @@index([idEmpleadoNuevo], map: "FK_Revision_EmpleadoNuevo")
   @@index([idPorIdentificar], map: "IDX_Revision_Incidencia")
@@ -2929,10 +2907,6 @@ model RevisionesRegistroAsistencia {
   @@index([idRegistro], map: "IDX_Revision_Registro")
   @@index([idEmpleadoRevisor], map: "IDX_Revision_Revisor")
 }
-
-// --- Comunicación interna (CA1). Catálogos globales no llevan idTenant. ---
-// Las tablas hijas (versiones, acuses, destinatarios, preguntas, enlaces, personas
-// de audiencia fija y RelPuestoEtiqueta) tampoco: cuelgan del padre, como en el contrato.
 
 model CatTiposPersonal {
   idTipoPersonal Int          @id @default(autoincrement())
@@ -2961,8 +2935,8 @@ model CatEtiquetasPuesto {
 model RelPuestoEtiqueta {
   idPuesto           Int
   idEtiqueta         Int
-  CatPuestos         CatPuestos         @relation(fields: [idPuesto], references: [idPuesto], onDelete: Cascade, onUpdate: NoAction, map: "FK_RelPuestoEtiqueta_Puesto")
-  CatEtiquetasPuesto CatEtiquetasPuesto @relation(fields: [idEtiqueta], references: [idEtiqueta], onDelete: Cascade, onUpdate: NoAction, map: "FK_RelPuestoEtiqueta_Etiqueta")
+  CatEtiquetasPuesto CatEtiquetasPuesto @relation(fields: [idEtiqueta], references: [idEtiqueta], onDelete: Cascade, onUpdate: Restrict, map: "FK_RelPuestoEtiqueta_Etiqueta")
+  CatPuestos         CatPuestos         @relation(fields: [idPuesto], references: [idPuesto], onDelete: Cascade, onUpdate: Restrict, map: "FK_RelPuestoEtiqueta_Puesto")
 
   @@id([idPuesto, idEtiqueta])
   @@index([idEtiqueta], map: "FK_RelPuestoEtiqueta_Etiqueta")
@@ -2979,8 +2953,8 @@ model ComAudiencias {
   FechaRegistro        DateTime               @default(now()) @db.DateTime(0)
   FechaActualizacion   DateTime?              @db.DateTime(0)
   Activo               Boolean                @default(true)
-  CatEmpresas          CatEmpresas            @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComAudiencias_Empresa")
   ComAudienciaPersonas ComAudienciaPersonas[]
+  CatEmpresas          CatEmpresas            @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_ComAudiencias_Empresa")
   ComComunicados       ComComunicados[]
 
   @@index([idTenant, idEmpresa], map: "IDX_ComAudiencias_Tenant_Empresa")
@@ -2990,8 +2964,8 @@ model ComAudiencias {
 model ComAudienciaPersonas {
   idAudiencia   Int
   idEmpleado    Int
-  ComAudiencias ComAudiencias @relation(fields: [idAudiencia], references: [idAudiencia], onDelete: Cascade, onUpdate: NoAction, map: "FK_ComAudienciaPersonas_Audiencia")
-  Empleados     Empleados     @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComAudienciaPersonas_Empleado")
+  ComAudiencias ComAudiencias @relation(fields: [idAudiencia], references: [idAudiencia], onDelete: Cascade, onUpdate: Restrict, map: "FK_ComAudienciaPersonas_Audiencia")
+  Empleados     Empleados     @relation(fields: [idEmpleado], references: [idEmpleado], onUpdate: Restrict, map: "FK_ComAudienciaPersonas_Empleado")
 
   @@id([idAudiencia, idEmpleado])
   @@index([idEmpleado], map: "FK_ComAudienciaPersonas_Empleado")
@@ -3041,17 +3015,17 @@ model ComComunicados {
   VigenteHasta           DateTime?                @db.DateTime(0)
   VersionActual          Int                      @default(1)
   TotalDestinatarios     Int                      @default(0)
-  EnvioPendiente         Boolean                  @default(false)
-  EnvioPendienteDesde    DateTime?                @db.DateTime(0)
   CreadoPor              String                   @db.VarChar(36)
   FechaRegistro          DateTime                 @default(now()) @db.DateTime(0)
   ArchivadoEn            DateTime?                @db.DateTime(0)
-  CatEmpresas            CatEmpresas              @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComComunicados_Empresa")
-  ComTiposComunicado     ComTiposComunicado       @relation(fields: [idTipo], references: [idTipo], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComComunicados_Tipo")
-  ComAudiencias          ComAudiencias?           @relation(fields: [idAudiencia], references: [idAudiencia], onDelete: SetNull, onUpdate: NoAction, map: "FK_ComComunicados_Audiencia")
-  ComComunicadoVersiones ComComunicadoVersiones[]
-  ComDestinatarios       ComDestinatarios[]
+  EnvioPendiente         Boolean                  @default(false)
+  EnvioPendienteDesde    DateTime?                @db.DateTime(0)
   ComAcuses              ComAcuses[]
+  ComComunicadoVersiones ComComunicadoVersiones[]
+  ComAudiencias          ComAudiencias?           @relation(fields: [idAudiencia], references: [idAudiencia], onUpdate: Restrict, map: "FK_ComComunicados_Audiencia")
+  CatEmpresas            CatEmpresas              @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_ComComunicados_Empresa")
+  ComTiposComunicado     ComTiposComunicado       @relation(fields: [idTipo], references: [idTipo], onUpdate: Restrict, map: "FK_ComComunicados_Tipo")
+  ComDestinatarios       ComDestinatarios[]
   ComPreguntas           ComPreguntas[]
 
   @@index([idTenant, idEmpresa, Estado], map: "IDX_ComComunicados_Tenant_Emp_Est")
@@ -3071,9 +3045,9 @@ model ComComunicadoVersiones {
   CreadoPor             String                  @db.VarChar(36)
   FechaRegistro         DateTime                @default(now()) @db.DateTime(0)
   EsCorreccionMenor     Boolean                 @default(false)
-  ComComunicados        ComComunicados          @relation(fields: [idComunicado], references: [idComunicado], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComVersiones_Comunicado")
-  ComComunicadoAdjuntos ComComunicadoAdjuntos[]
   ComAcuses             ComAcuses[]
+  ComComunicadoAdjuntos ComComunicadoAdjuntos[]
+  ComComunicados        ComComunicados          @relation(fields: [idComunicado], references: [idComunicado], onUpdate: Restrict, map: "FK_ComVersiones_Comunicado")
 
   @@unique([idComunicado, NumVersion], map: "UK_ComVersiones_Com_Num")
   @@index([idComunicado], map: "FK_ComVersiones_Comunicado")
@@ -3086,7 +3060,7 @@ model ComComunicadoAdjuntos {
   Ruta                   String                 @db.VarChar(500)
   Mime                   String                 @db.VarChar(120)
   TamanoBytes            Int
-  ComComunicadoVersiones ComComunicadoVersiones @relation(fields: [idVersion], references: [idVersion], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComAdjuntos_Version")
+  ComComunicadoVersiones ComComunicadoVersiones @relation(fields: [idVersion], references: [idVersion], onUpdate: Restrict, map: "FK_ComAdjuntos_Version")
 
   @@index([idVersion], map: "FK_ComAdjuntos_Version")
 }
@@ -3109,9 +3083,9 @@ model ComDestinatarios {
   RecordatoriosEnviados Int                 @default(0)
   UltimoIntentoEn       DateTime?           @db.DateTime(0)
   EscaladoA             Json?
-  ComComunicados        ComComunicados      @relation(fields: [idComunicado], references: [idComunicado], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComDestinatarios_Comunicado")
-  Empleados             Empleados           @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComDestinatarios_Empleado")
   ComAcuses             ComAcuses[]
+  ComComunicados        ComComunicados      @relation(fields: [idComunicado], references: [idComunicado], onUpdate: Restrict, map: "FK_ComDestinatarios_Comunicado")
+  Empleados             Empleados           @relation(fields: [idEmpleado], references: [idEmpleado], onUpdate: Restrict, map: "FK_ComDestinatarios_Empleado")
   ComEnlacesSeguros     ComEnlacesSeguros[]
 
   @@unique([idComunicado, idEmpleado], map: "UK_ComDestinatarios_Com_Emp")
@@ -3122,7 +3096,6 @@ model ComDestinatarios {
   @@index([idEmpleado], map: "FK_ComDestinatarios_Empleado")
 }
 
-// Evidencia append-only. Las FK van en ON DELETE RESTRICT: un acuse no se borra en cascada.
 model ComAcuses {
   idAcuse                Int                    @id @default(autoincrement())
   idComunicado           Int
@@ -3136,10 +3109,10 @@ model ComAcuses {
   Ip                     String?                @db.VarChar(45)
   UserAgent              String?                @db.VarChar(300)
   Dispositivo            String?                @db.VarChar(120)
-  ComComunicados         ComComunicados         @relation(fields: [idComunicado], references: [idComunicado], onDelete: Restrict, onUpdate: NoAction, map: "FK_ComAcuses_Comunicado")
-  ComComunicadoVersiones ComComunicadoVersiones @relation(fields: [idVersion], references: [idVersion], onDelete: Restrict, onUpdate: NoAction, map: "FK_ComAcuses_Version")
-  ComDestinatarios       ComDestinatarios       @relation(fields: [idDestinatario], references: [idDestinatario], onDelete: Restrict, onUpdate: NoAction, map: "FK_ComAcuses_Destinatario")
-  Empleados              Empleados              @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Restrict, onUpdate: NoAction, map: "FK_ComAcuses_Empleado")
+  ComComunicados         ComComunicados         @relation(fields: [idComunicado], references: [idComunicado], onUpdate: Restrict, map: "FK_ComAcuses_Comunicado")
+  ComDestinatarios       ComDestinatarios       @relation(fields: [idDestinatario], references: [idDestinatario], onUpdate: Restrict, map: "FK_ComAcuses_Destinatario")
+  Empleados              Empleados              @relation(fields: [idEmpleado], references: [idEmpleado], onUpdate: Restrict, map: "FK_ComAcuses_Empleado")
+  ComComunicadoVersiones ComComunicadoVersiones @relation(fields: [idVersion], references: [idVersion], onUpdate: Restrict, map: "FK_ComAcuses_Version")
 
   @@unique([idDestinatario, idVersion], map: "UK_ComAcuses_Dest_Version")
   @@index([idComunicado], map: "FK_ComAcuses_Comunicado")
@@ -3157,8 +3130,8 @@ model ComPreguntas {
   RespondidoPor  String?        @db.VarChar(36)
   FechaPregunta  DateTime       @default(now()) @db.DateTime(0)
   FechaRespuesta DateTime?      @db.DateTime(0)
-  ComComunicados ComComunicados @relation(fields: [idComunicado], references: [idComunicado], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComPreguntas_Comunicado")
-  Empleados      Empleados      @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComPreguntas_Empleado")
+  ComComunicados ComComunicados @relation(fields: [idComunicado], references: [idComunicado], onUpdate: Restrict, map: "FK_ComPreguntas_Comunicado")
+  Empleados      Empleados      @relation(fields: [idEmpleado], references: [idEmpleado], onUpdate: Restrict, map: "FK_ComPreguntas_Empleado")
 
   @@index([idComunicado], map: "FK_ComPreguntas_Comunicado")
   @@index([idEmpleado], map: "FK_ComPreguntas_Empleado")
@@ -3172,7 +3145,7 @@ model ComEnlacesSeguros {
   Intentos         Int              @default(0)
   BloqueadoHasta   DateTime?        @db.DateTime(0)
   VerificadoEn     DateTime?        @db.DateTime(0)
-  ComDestinatarios ComDestinatarios @relation(fields: [idDestinatario], references: [idDestinatario], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComEnlaces_Destinatario")
+  ComDestinatarios ComDestinatarios @relation(fields: [idDestinatario], references: [idDestinatario], onUpdate: Restrict, map: "FK_ComEnlaces_Destinatario")
 
   @@index([idDestinatario], map: "FK_ComEnlaces_Destinatario")
 }
@@ -3189,7 +3162,7 @@ model PushTokens {
   FechaBaja    DateTime?  @db.DateTime(0)
   MotivoBaja   String?    @db.VarChar(60)
   UltimoTicket String?    @db.VarChar(80)
-  Empleados    Empleados? @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: SetNull, onUpdate: NoAction, map: "FK_PushTokens_Empleado")
+  Empleados    Empleados? @relation(fields: [idEmpleado], references: [idEmpleado], onUpdate: Restrict, map: "FK_PushTokens_Empleado")
 
   @@index([user_uuid], map: "IDX_PushTokens_Usuario")
   @@index([idEmpleado], map: "FK_PushTokens_Empleado")
@@ -3204,7 +3177,7 @@ model ComPerfilesCanal {
   idReferencia Int
   Canales      Json
   Nota         String?        @db.VarChar(200)
-  CatEmpresas  CatEmpresas    @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComPerfilesCanal_Empresa")
+  CatEmpresas  CatEmpresas    @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_ComPerfilesCanal_Empresa")
 
   @@unique([idEmpresa, Nivel, idReferencia], map: "UK_ComPerfilesCanal_Emp_Nivel_Ref")
   @@index([idTenant], map: "IDX_ComPerfilesCanal_Tenant")
@@ -3224,7 +3197,7 @@ model ComConfigEmpresa {
   LimiteDiarioRecordatorios Int         @default(5)
   JefesAvisoEquipo          Boolean     @default(true)
   PlantillasWhatsApp        Json?
-  CatEmpresas               CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComConfigEmpresa_Empresa")
+  CatEmpresas               CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_ComConfigEmpresa_Empresa")
 
   @@index([idTenant], map: "IDX_ComConfigEmpresa_Tenant")
 }
@@ -3240,7 +3213,7 @@ model ComReglasRecordatorio {
   Plantilla           String      @db.VarChar(500)
   AplicaTiposPersonal Json?
   ExcluyeSites        Json?
-  CatEmpresas         CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComReglasRecordatorio_Empresa")
+  CatEmpresas         CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_ComReglasRecordatorio_Empresa")
 
   @@unique([idEmpresa, Codigo], map: "UK_ComReglasRecordatorio_Emp_Codigo")
   @@index([idTenant], map: "IDX_ComReglasRecordatorio_Tenant")
@@ -3255,7 +3228,7 @@ model ComRecordatoriosEnviados {
   Referencia String    @db.VarChar(80)
   Intento    Int
   EnviadoEn  DateTime  @default(now()) @db.DateTime(0)
-  Empleados  Empleados @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: NoAction, onUpdate: NoAction, map: "FK_ComRecordatoriosEnviados_Empleado")
+  Empleados  Empleados @relation(fields: [idEmpleado], references: [idEmpleado], onUpdate: Restrict, map: "FK_ComRecordatoriosEnviados_Empleado")
 
   @@index([idEmpleado, EnviadoEn], map: "IDX_ComRecordatorios_Emp_Fecha")
   @@index([idEmpresa], map: "IDX_ComRecordatorios_Empresa")
@@ -3279,8 +3252,8 @@ model RelRolComCapacidad {
   Referencias        Json?
   TiposPermitidos    Json?
   RequiereAprobacion Boolean           @default(false)
-  CatRoles           CatRoles          @relation(fields: [idRol], references: [idRol], onDelete: Cascade, onUpdate: NoAction, map: "FK_RelRolComCapacidad_Rol")
-  CatComCapacidades  CatComCapacidades @relation(fields: [idCapacidad], references: [idCapacidad], onDelete: NoAction, onUpdate: NoAction, map: "FK_RelRolComCapacidad_Capacidad")
+  CatComCapacidades  CatComCapacidades @relation(fields: [idCapacidad], references: [idCapacidad], onUpdate: Restrict, map: "FK_RelRolComCapacidad_Capacidad")
+  CatRoles           CatRoles          @relation(fields: [idRol], references: [idRol], onDelete: Cascade, onUpdate: Restrict, map: "FK_RelRolComCapacidad_Rol")
 
   @@unique([idRol, idCapacidad], map: "UK_RelRolComCapacidad_Rol_Cap")
   @@index([idTenant], map: "IDX_RelRolComCapacidad_Tenant")
@@ -3305,7 +3278,7 @@ model WaConsumo {
   Moneda           String      @db.Char(3)
   Costo            Decimal     @db.Decimal(10, 4)
   EnviadoEn        DateTime    @default(now()) @db.DateTime(0)
-  CatEmpresas      CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_WaConsumo_Empresa")
+  CatEmpresas      CatEmpresas @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_WaConsumo_Empresa")
 
   @@index([idTenant, EnviadoEn], map: "IDX_WaConsumo_Tenant_Fecha")
   @@index([idEmpresa], map: "FK_WaConsumo_Empresa")
@@ -3332,7 +3305,7 @@ model WaTopes {
   Accion      String       @default("BLOQUEAR") @db.VarChar(20)
   Activo      Boolean      @default(true)
   Aviso80Mes  String?      @db.Char(7)
-  CatEmpresas CatEmpresas? @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_WaTopes_Empresa")
+  CatEmpresas CatEmpresas? @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: Restrict, onUpdate: Restrict, map: "FK_WaTopes_Empresa")
 
   @@index([idTenant], map: "IDX_WaTopes_Tenant")
   @@index([idEmpresa], map: "FK_WaTopes_Empresa")
@@ -3423,37 +3396,39 @@ model RutaAprendizaje {
   activo            Boolean          @default(true)
   fechaRegistro     DateTime         @default(now()) @db.Timestamp(0)
   usuarioRegistro   String?          @db.VarChar(45)
-  CatEmpresas       CatEmpresas      @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAprendizaje_Empresa")
-  RutaVersiones     RutaVersion[]
-  RutaLotes         RutaLote[]
-  RutaAsignaciones  RutaAsignacion[]
   RelPuestoRutas    RelPuestoRuta[]
+  CatEmpresas       CatEmpresas      @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_RutaAprendizaje_Empresa")
+  RutaAsignaciones  RutaAsignacion[]
+  RutaLotes         RutaLote[]
+  RutaVersiones     RutaVersion[]
 
   @@index([idEmpresa, nombre, proposito], map: "idx_ruta_aprendizaje_empresa_nombre")
   @@index([idTenant], map: "idx_ruta_aprendizaje_tenant")
 }
 
 model RutaVersion {
-  idVersion          Int                      @id @default(autoincrement())
-  idRutaAprendizaje  Int
-  numero             Int
+  idVersion              Int                      @id @default(autoincrement())
+  idRutaAprendizaje      Int
+  numero                 Int
   /// A lo más una versión borrador y una publicada por ruta.
   /// Lo garantiza la columna generada estadoVigente de la migración BR1.
-  estado             RutaVersionEstado
-  basadaEnVersion    Int?
-  publicadaEn        DateTime?                @db.Timestamp(0)
-  publicadaPor       String?                  @db.VarChar(36)
-  notas              String?                  @db.Text
-  RutaAprendizaje    RutaAprendizaje          @relation(fields: [idRutaAprendizaje], references: [idRutaAprendizaje], onDelete: Cascade, onUpdate: NoAction, map: "FK_RutaVersion_Ruta")
-  VersionOrigen      RutaVersion?             @relation("RutaVersionBase", fields: [basadaEnVersion], references: [idVersion], onDelete: SetNull, onUpdate: NoAction, map: "FK_RutaVersion_Base")
-  VersionesDerivadas RutaVersion[]            @relation("RutaVersionBase")
-  RutaEtapas         RutaEtapa[]
-  RutaAlcances       RutaAlcance[]
-  RutaLotes          RutaLote[]
-  RutaAsignaciones   RutaAsignacion[]
-  PlanesCarrera      PlanCarreraColaborador[]
+  estado                 RutaVersionEstado
+  basadaEnVersion        Int?
+  publicadaEn            DateTime?                @db.Timestamp(0)
+  publicadaPor           String?                  @db.VarChar(36)
+  notas                  String?                  @db.Text
+  estadoVigente          String?                  @db.VarChar(20)
+  PlanCarreraColaborador PlanCarreraColaborador[]
+  RutaAlcances           RutaAlcance[]
+  RutaAsignaciones       RutaAsignacion[]
+  RutaEtapas             RutaEtapa[]
+  RutaLotes              RutaLote[]
+  VersionOrigen          RutaVersion?             @relation("RutaVersionBase", fields: [basadaEnVersion], references: [idVersion], onUpdate: Restrict, map: "FK_RutaVersion_Base")
+  VersionesDerivadas     RutaVersion[]            @relation("RutaVersionBase")
+  RutaAprendizaje        RutaAprendizaje          @relation(fields: [idRutaAprendizaje], references: [idRutaAprendizaje], onDelete: Cascade, onUpdate: Restrict, map: "FK_RutaVersion_Ruta")
 
   @@unique([idRutaAprendizaje, numero], map: "uk_ruta_version_numero")
+  @@unique([idRutaAprendizaje, estadoVigente], map: "uk_ruta_version_una_vigente")
   @@index([basadaEnVersion], map: "FK_RutaVersion_Base")
 }
 
@@ -3466,8 +3441,8 @@ model RutaEtapa {
   diaInicio             Int
   diaFin                Int
   requiereEtapaAnterior Boolean        @default(false)
-  RutaVersion           RutaVersion    @relation(fields: [idVersion], references: [idVersion], onDelete: Cascade, onUpdate: NoAction, map: "FK_RutaEtapa_Version")
   RutaElementos         RutaElemento[]
+  RutaVersion           RutaVersion    @relation(fields: [idVersion], references: [idVersion], onDelete: Cascade, onUpdate: Restrict, map: "FK_RutaEtapa_Version")
 
   @@index([idVersion, orden], map: "idx_ruta_etapa_version_orden")
 }
@@ -3484,11 +3459,11 @@ model RutaElemento {
   idElementoPrerrequisito Int?
   /// Null: el curso no vence.
   vigenciaMeses           Int?
-  RutaEtapa               RutaEtapa             @relation(fields: [idEtapa], references: [idEtapa], onDelete: Cascade, onUpdate: NoAction, map: "FK_RutaElemento_Etapa")
-  CatCursos               CatCursos             @relation(fields: [idCurso], references: [idCursos], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaElemento_Curso")
-  Prerrequisito           RutaElemento?         @relation("RutaElementoPrerrequisito", fields: [idElementoPrerrequisito], references: [idElemento], onDelete: SetNull, onUpdate: NoAction, map: "FK_RutaElemento_Prerrequisito")
-  Dependientes            RutaElemento[]        @relation("RutaElementoPrerrequisito")
   RutaAsignacionCursos    RutaAsignacionCurso[]
+  CatCursos               CatCursos             @relation(fields: [idCurso], references: [idCursos], onUpdate: Restrict, map: "FK_RutaElemento_Curso")
+  RutaEtapa               RutaEtapa             @relation(fields: [idEtapa], references: [idEtapa], onDelete: Cascade, onUpdate: Restrict, map: "FK_RutaElemento_Etapa")
+  Prerrequisito           RutaElemento?         @relation("RutaElementoPrerrequisito", fields: [idElementoPrerrequisito], references: [idElemento], onUpdate: Restrict, map: "FK_RutaElemento_Prerrequisito")
+  Dependientes            RutaElemento[]        @relation("RutaElementoPrerrequisito")
 
   @@unique([idVersion, idCurso], map: "uk_ruta_elemento_version_curso")
   @@index([idEtapa, orden], map: "idx_ruta_elemento_etapa_orden")
@@ -3507,11 +3482,11 @@ model RutaAlcance {
   idSite                Int?
   idPuesto              Int?
   idArea                Int?
-  RutaVersion           RutaVersion            @relation(fields: [idVersion], references: [idVersion], onDelete: Cascade, onUpdate: NoAction, map: "FK_RutaAlcance_Version")
-  CatUnidadesOperativas CatUnidadesOperativas? @relation(fields: [idUnidadOperativa], references: [idUnidadOperativa], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAlcance_Unidad")
-  CatSites              CatSites?              @relation(fields: [idSite], references: [idSite], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAlcance_Site")
-  CatPuestos            CatPuestos?            @relation(fields: [idPuesto], references: [idPuesto], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAlcance_Puesto")
-  CatAreas              CatAreas?              @relation(fields: [idArea], references: [idArea], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAlcance_Area")
+  CatAreas              CatAreas?              @relation(fields: [idArea], references: [idArea], onDelete: Restrict, onUpdate: Restrict, map: "FK_RutaAlcance_Area")
+  CatPuestos            CatPuestos?            @relation(fields: [idPuesto], references: [idPuesto], onDelete: Restrict, onUpdate: Restrict, map: "FK_RutaAlcance_Puesto")
+  CatSites              CatSites?              @relation(fields: [idSite], references: [idSite], onDelete: Restrict, onUpdate: Restrict, map: "FK_RutaAlcance_Site")
+  CatUnidadesOperativas CatUnidadesOperativas? @relation(fields: [idUnidadOperativa], references: [idUnidadOperativa], onDelete: Restrict, onUpdate: Restrict, map: "FK_RutaAlcance_Unidad")
+  RutaVersion           RutaVersion            @relation(fields: [idVersion], references: [idVersion], onDelete: Cascade, onUpdate: Restrict, map: "FK_RutaAlcance_Version")
 
   @@index([idVersion], map: "idx_ruta_alcance_version")
   @@index([idUnidadOperativa], map: "FK_RutaAlcance_Unidad")
@@ -3536,10 +3511,10 @@ model RutaLote {
   resueltoEn        DateTime?        @db.Timestamp(0)
   resueltoPor       String?          @db.VarChar(36)
   motivoRechazo     String?          @db.Text
-  CatEmpresas       CatEmpresas      @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaLote_Empresa")
-  RutaAprendizaje   RutaAprendizaje  @relation(fields: [idRutaAprendizaje], references: [idRutaAprendizaje], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaLote_Ruta")
-  RutaVersion       RutaVersion      @relation(fields: [idVersion], references: [idVersion], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaLote_Version")
   RutaAsignaciones  RutaAsignacion[]
+  CatEmpresas       CatEmpresas      @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_RutaLote_Empresa")
+  RutaAprendizaje   RutaAprendizaje  @relation(fields: [idRutaAprendizaje], references: [idRutaAprendizaje], onUpdate: Restrict, map: "FK_RutaLote_Ruta")
+  RutaVersion       RutaVersion      @relation(fields: [idVersion], references: [idVersion], onUpdate: Restrict, map: "FK_RutaLote_Version")
 
   @@index([idEmpresa], map: "idx_ruta_lote_empresa")
   @@index([idTenant], map: "idx_ruta_lote_tenant")
@@ -3560,11 +3535,11 @@ model RutaAsignacion {
   fechaBase         DateTime              @db.Date
   fechaAsignacion   DateTime              @default(now()) @db.Timestamp(0)
   fechaCompletada   DateTime?             @db.Timestamp(0)
-  CatEmpresas       CatEmpresas           @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAsignacion_Empresa")
-  Empleados         Empleados             @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAsignacion_Empleado")
-  RutaAprendizaje   RutaAprendizaje       @relation(fields: [idRutaAprendizaje], references: [idRutaAprendizaje], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAsignacion_Ruta")
-  RutaVersion       RutaVersion           @relation(fields: [idVersion], references: [idVersion], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAsignacion_Version")
-  RutaLote          RutaLote?             @relation(fields: [idLote], references: [idLote], onDelete: SetNull, onUpdate: NoAction, map: "FK_RutaAsignacion_Lote")
+  Empleados         Empleados             @relation(fields: [idEmpleado], references: [idEmpleado], onUpdate: Restrict, map: "FK_RutaAsignacion_Empleado")
+  CatEmpresas       CatEmpresas           @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_RutaAsignacion_Empresa")
+  RutaLote          RutaLote?             @relation(fields: [idLote], references: [idLote], onUpdate: Restrict, map: "FK_RutaAsignacion_Lote")
+  RutaAprendizaje   RutaAprendizaje       @relation(fields: [idRutaAprendizaje], references: [idRutaAprendizaje], onUpdate: Restrict, map: "FK_RutaAsignacion_Ruta")
+  RutaVersion       RutaVersion           @relation(fields: [idVersion], references: [idVersion], onUpdate: Restrict, map: "FK_RutaAsignacion_Version")
   Cursos            RutaAsignacionCurso[]
 
   @@unique([idEmpleado, idVersion], map: "uk_ruta_asignacion_empleado_version")
@@ -3587,11 +3562,11 @@ model RutaAsignacionCurso {
   fechaCompletado          DateTime?           @db.DateTime(0)
   venceVigencia            DateTime?           @db.Date
   reconocidoDeParticipante Int?
-  RutaAsignacion           RutaAsignacion      @relation(fields: [idAsignacion], references: [idAsignacion], onDelete: Cascade, onUpdate: NoAction, map: "FK_RutaAsignacionCurso_Asignacion")
-  RutaElemento             RutaElemento        @relation(fields: [idElemento], references: [idElemento], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAsignacionCurso_Elemento")
-  CatCursos                CatCursos           @relation(fields: [idCurso], references: [idCursos], onDelete: NoAction, onUpdate: NoAction, map: "FK_RutaAsignacionCurso_Curso")
-  CursoParticipantes       CursoParticipantes? @relation("RutaCursoInscripcion", fields: [idParticipante], references: [idParticipante], onDelete: SetNull, onUpdate: NoAction, map: "FK_RutaAsignacionCurso_Participante")
-  ReconocidoDe             CursoParticipantes? @relation("RutaCursoReconocido", fields: [reconocidoDeParticipante], references: [idParticipante], onDelete: SetNull, onUpdate: NoAction, map: "FK_RutaAsignacionCurso_Reconocido")
+  RutaAsignacion           RutaAsignacion      @relation(fields: [idAsignacion], references: [idAsignacion], onDelete: Cascade, onUpdate: Restrict, map: "FK_RutaAsignacionCurso_Asignacion")
+  CatCursos                CatCursos           @relation(fields: [idCurso], references: [idCursos], onUpdate: Restrict, map: "FK_RutaAsignacionCurso_Curso")
+  RutaElemento             RutaElemento        @relation(fields: [idElemento], references: [idElemento], onUpdate: Restrict, map: "FK_RutaAsignacionCurso_Elemento")
+  CursoParticipantes       CursoParticipantes? @relation("RutaCursoInscripcion", fields: [idParticipante], references: [idParticipante], onUpdate: Restrict, map: "FK_RutaAsignacionCurso_Participante")
+  ReconocidoDe             CursoParticipantes? @relation("RutaCursoReconocido", fields: [reconocidoDeParticipante], references: [idParticipante], onUpdate: Restrict, map: "FK_RutaAsignacionCurso_Reconocido")
 
   @@index([idAsignacion], map: "idx_ruta_asignacion_curso_asignacion")
   @@index([idElemento], map: "FK_RutaAsignacionCurso_Elemento")
@@ -3616,11 +3591,11 @@ model CursoConstanciaDc3 {
   fechaEntregada     DateTime?            @db.DateTime(0)
   archivo            String?              @db.VarChar(500)
   idReporteDc4       Int?
-  CatEmpresas        CatEmpresas          @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_ConstanciaDc3_Empresa")
-  CursoParticipantes CursoParticipantes   @relation(fields: [idParticipante], references: [idParticipante], onDelete: NoAction, onUpdate: NoAction, map: "FK_ConstanciaDc3_Participante")
-  Empleados          Empleados            @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: NoAction, onUpdate: NoAction, map: "FK_ConstanciaDc3_Empleado")
-  CatCursos          CatCursos            @relation(fields: [idCurso], references: [idCursos], onDelete: NoAction, onUpdate: NoAction, map: "FK_ConstanciaDc3_Curso")
-  ReporteDc4         ReporteDc4?          @relation(fields: [idReporteDc4], references: [idReporteDc4], onDelete: SetNull, onUpdate: NoAction, map: "FK_ConstanciaDc3_ReporteDc4")
+  CatCursos          CatCursos            @relation(fields: [idCurso], references: [idCursos], onUpdate: Restrict, map: "FK_ConstanciaDc3_Curso")
+  Empleados          Empleados            @relation(fields: [idEmpleado], references: [idEmpleado], onUpdate: Restrict, map: "FK_ConstanciaDc3_Empleado")
+  CatEmpresas        CatEmpresas          @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_ConstanciaDc3_Empresa")
+  CursoParticipantes CursoParticipantes   @relation(fields: [idParticipante], references: [idParticipante], onUpdate: Restrict, map: "FK_ConstanciaDc3_Participante")
+  ReporteDc4         ReporteDc4?          @relation(fields: [idReporteDc4], references: [idReporteDc4], onUpdate: Restrict, map: "FK_ConstanciaDc3_ReporteDc4")
 
   @@index([idEmpresa], map: "idx_constancia_dc3_empresa")
   @@index([idEmpresa, estatus, fechaLimiteEntrega], map: "idx_constancia_dc3_limite")
@@ -3641,14 +3616,37 @@ model ReporteDc4 {
   estatus             ReporteDc4Estatus    @default(borrador)
   archivo             String?              @db.VarChar(500)
   fechaPresentado     DateTime?            @db.DateTime(0)
-  CatEmpresas         CatEmpresas          @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: NoAction, onUpdate: NoAction, map: "FK_ReporteDc4_Empresa")
-  CatSites            CatSites             @relation(fields: [idSite], references: [idSite], onDelete: NoAction, onUpdate: NoAction, map: "FK_ReporteDc4_Site")
   CursoConstanciasDc3 CursoConstanciaDc3[]
+  CatEmpresas         CatEmpresas          @relation(fields: [idEmpresa], references: [idEmpresa], onUpdate: Restrict, map: "FK_ReporteDc4_Empresa")
+  CatSites            CatSites             @relation(fields: [idSite], references: [idSite], onUpdate: Restrict, map: "FK_ReporteDc4_Site")
 
   @@unique([idEmpresa, idSite, anio], map: "uk_reporte_dc4_site_anio")
   @@index([idEmpresa, idSite, anio], map: "idx_reporte_dc4_empresa_site_anio")
   @@index([idSite], map: "FK_ReporteDc4_Site")
   @@index([idTenant], map: "idx_reporte_dc4_tenant")
+}
+
+model CursoLogrosEmpleado {
+  idLogro        Int       @id @default(autoincrement())
+  idTenant       Int
+  idEmpresa      Int
+  idEmpleado     Int
+  codigo         String    @db.VarChar(40)
+  fechaObtencion DateTime  @db.DateTime(0)
+  vistoEn        DateTime? @db.DateTime(0)
+
+  @@unique([idEmpleado, codigo], map: "uk_logro_empleado")
+  @@index([idTenant], map: "idx_logro_tenant")
+}
+
+model CursoTiempoDiario {
+  idParticipante Int
+  fecha          DateTime @db.Date
+  idTenant       Int
+  segundos       Int      @default(0)
+
+  @@id([idParticipante, fecha])
+  @@index([idTenant], map: "idx_tiempo_tenant")
 }
 
 enum Entrevistas_interview_type {
@@ -3678,13 +3676,6 @@ enum CursoSesiones_modalidad {
   presencial
   online_sincrono
   online_asincrono
-}
-
-enum CursoAsistencias_metodoRegistro {
-  qr_autoatendido
-  manual_instructor
-  link_web
-  app_movil
 }
 
 enum CursoSesiones_tipoInstructor {
@@ -4092,4 +4083,11 @@ enum ComAlcance {
   UBICACIONES
   ESTRUCTURA
   EQUIPO_DIRECTO
+}
+
+enum CursoAsistencias_metodoRegistro {
+  qr_autoatendido
+  manual_instructor
+  link_web
+  app_movil
 }

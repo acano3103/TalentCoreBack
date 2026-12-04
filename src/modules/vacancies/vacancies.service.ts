@@ -10,6 +10,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 import { calculatePercentage, getScoreTrafficLight } from './utils/formatters.util';
 import { VacancyStatus } from './interfaces/vacancies.interface';
+import { RecruitmentConfigService } from '../config/recruitment-config/recruitment-config.service';
 
 @Injectable()
 export class VacanciesService {
@@ -18,6 +19,7 @@ export class VacanciesService {
         private readonly usersService: UsersService,
         private readonly notifications: NotificationDispatcher,
         private readonly configService: ConfigService,
+        private readonly recruitmentConfigService: RecruitmentConfigService
     ) { }
 
     private readonly logger = new Logger(VacanciesService.name);
@@ -807,6 +809,13 @@ export class VacanciesService {
     }
 
     async createRequisition(activeUser: ActiveUserDto, companyId: number, requisitionDto: CreateRequisitionDto) {
+        // Obtener configuración del módulo de reclutamiento para la empresa activa
+        const config = await this.recruitmentConfigService.getConfiguracionReclutamiento(
+            activeUser.idTenant,
+            companyId,
+        );
+        const { validateSalaryLevel, validateHeadcount } = config.requisitions;
+
         // Obtener el puesto e incluir su nivel salarial asignado de una sola vez
         const position = await this.prisma.catPuestos.findUnique({
             where: {
@@ -824,18 +833,21 @@ export class VacanciesService {
             throw new NotFoundException('El puesto seleccionado no existe, o no ha sido aprobado. Por favor, seleccione un puesto válido.');
         }
 
-        // Validar que el salario ingresado se encuentre dentro de los rangos del nivel salarial asignado al puesto
-        if (position.CatNivelesSalario) {
+        // Validar consistencia lógica básica del rango ingresado en el DTO
+        if (requisitionDto.salarioMinimo > requisitionDto.salarioMaximo) {
+            throw new BadRequestException('El salario mínimo no puede ser mayor que el salario máximo.');
+        }
+
+        // Validar que el salario ingresado se encuentre dentro de los rangos del nivel salarial si está activada la regla
+        if (validateSalaryLevel && position.CatNivelesSalario) {
             const { SalarioMinimo: nivelMin, SalarioMaximo: nivelMax, NombreNivel } = position.CatNivelesSalario;
 
-            // Validar que el salario mínimo ingresado no sea menor al permitido por el nivel
             if (nivelMin !== null && requisitionDto.salarioMinimo < Number(nivelMin)) {
                 throw new BadRequestException(
                     `El salario mínimo ingresado $${requisitionDto.salarioMinimo} es menor al permitido para el nivel salarial del puesto "${NombreNivel}" $${nivelMin}.`
                 );
             }
 
-            // Validar que el salario máximo ingresado no supere el permitido por el nivel
             if (nivelMax !== null && requisitionDto.salarioMaximo > Number(nivelMax)) {
                 throw new BadRequestException(
                     `El salario máximo ingresado $${requisitionDto.salarioMaximo} supera el límite permitido para el nivel salarial del puesto "${NombreNivel}" $${nivelMax}.`
@@ -843,43 +855,39 @@ export class VacanciesService {
             }
         }
 
-        // Validar consistencia lógica básica del rango ingresado en el DTO
-        if (requisitionDto.salarioMinimo > requisitionDto.salarioMaximo) {
-            throw new BadRequestException('El salario mínimo no puede ser mayor que el salario máximo.');
-        }
-
-        // Obtener plazas autorizadas y empleados ocupando el puesto en esa ubicación específica en paralelo
-        const [allocation, occupiedPlazasCount] = await Promise.all([
-            this.prisma.relPuestosUbicaciones.findUnique({
-                where: {
-                    idPuesto_idSite: {
-                        idPuesto: requisitionDto.idPuesto,
-                        idSite: requisitionDto.idSite
+        // Validar disponibilidad de headcount si está activada la regla
+        if (validateHeadcount) {
+            const [allocation, occupiedPlazasCount] = await Promise.all([
+                this.prisma.relPuestosUbicaciones.findUnique({
+                    where: {
+                        idPuesto_idSite: {
+                            idPuesto: requisitionDto.idPuesto,
+                            idSite: requisitionDto.idSite
+                        }
+                    },
+                    select: {
+                        PlazasAutorizadas: true
                     }
-                },
-                select: {
-                    PlazasAutorizadas: true
-                }
-            }),
-            this.prisma.empleados.count({
-                where: {
-                    idTenant: activeUser.idTenant,
-                    idEmpresa: companyId,
-                    idPuesto: requisitionDto.idPuesto,
-                    idSite: requisitionDto.idSite,
-                    activo: true
-                }
-            })
-        ]);
+                }),
+                this.prisma.empleados.count({
+                    where: {
+                        idTenant: activeUser.idTenant,
+                        idEmpresa: companyId,
+                        idPuesto: requisitionDto.idPuesto,
+                        idSite: requisitionDto.idSite,
+                        activo: true
+                    }
+                })
+            ]);
 
-        const authorizedPlazas = allocation?.PlazasAutorizadas ?? 0;
-        const availablePlazas = authorizedPlazas - occupiedPlazasCount;
+            const authorizedPlazas = allocation?.PlazasAutorizadas ?? 0;
+            const availablePlazas = authorizedPlazas - occupiedPlazasCount;
 
-        // Validar si el número de vacantes solicitado cabe en las plazas libres
-        if (requisitionDto.numeroVacantes > availablePlazas) {
-            throw new BadRequestException(
-                `Cupo de plazas insuficiente. Plazas autorizadas en esta sede: ${authorizedPlazas}, ocupadas actualmente: ${occupiedPlazasCount}. Disponibles: ${availablePlazas}. Solicitaste: ${requisitionDto.numeroVacantes}.`
-            );
+            if (requisitionDto.numeroVacantes > availablePlazas) {
+                throw new BadRequestException(
+                    `Cupo de plazas insuficiente. Plazas autorizadas en esta sede: ${authorizedPlazas}, ocupadas actualmente: ${occupiedPlazasCount}. Disponibles: ${availablePlazas}. Solicitaste: ${requisitionDto.numeroVacantes}.`
+                );
+            }
         }
 
         // Asegurar que idJefeInmediato sea un entero >= 1; en cualquier otro caso enviar null
@@ -895,7 +903,6 @@ export class VacanciesService {
             Number.isInteger(parsedJefeId) && parsedJefeId >= 1 ? parsedJefeId : null;
 
         const txResult = await this.prisma.$transaction(async (tx) => {
-            // Crear la vacante en la base de datos usando el cliente transaccional `tx`
             const requisition = await tx.vacantes.create({
                 data: {
                     idUsuarioCreador: activeUser.id,
@@ -914,7 +921,6 @@ export class VacanciesService {
                 }
             });
 
-            // Registrar el movimiento en el histórico
             await tx.historicoMovimientos.create({
                 data: {
                     idUsuario: activeUser.id,
@@ -928,7 +934,6 @@ export class VacanciesService {
             });
 
             let jefeSolicitante = null;
-            // Traer el jefe inmediato del usuario creador de la requisición
             const bossResult = await tx.$queryRaw<any[]>`
             SELECT u.uuid, u.email, u.first_name, u.last_name, u.phone
             FROM Empleados creador
