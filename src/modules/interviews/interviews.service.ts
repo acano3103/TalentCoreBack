@@ -149,7 +149,7 @@ export class InterviewsService {
         const postulant = await this.prisma.postulaciones.findFirst({ where: { idPostulacion: dto.postulantId } });
         if (!postulant) throw new BadRequestException('No se encontró el postulante');
 
-        // Constantes para el correo y log de actividades
+        // Constantes para el correo, calendario y log de actividades
         const date = new Date(dto.scheduledAt);
         const day = formatDate(date);
         const hour = formatHour(date);
@@ -165,6 +165,16 @@ export class InterviewsService {
                 const meetingProvider = await this.integrationsFactory.getProvider(mainInterview.provider_id);
                 meetingData = await meetingProvider.createMeeting(companyId, mainInterview.provider_id, dto);
             }
+
+            const interviewer =
+                mainInterview.interview_type === 'PERSONA' &&
+                    mainInterview.interviewer_id &&
+                    mainInterview.interviewer_id !== 0
+                    ? await this.prisma.empleados.findFirst({
+                        where: { idEmpleado: mainInterview.interviewer_id },
+                        include: { auth_user: true }
+                    })
+                    : null;
 
             const interview = await this.prisma.$transaction(async (tx) => {
                 // Creamos la entrevista programada (Enlace para que el postulante acuda)
@@ -206,6 +216,56 @@ export class InterviewsService {
                     where: { idPostulacion: dto.postulantId },
                     data: { idEstatus: 2 }
                 });
+
+                // Programar evento en el calendario del entrevistador si tiene usuario vinculado
+                const interviewerUuid = interviewer?.auth_user?.uuid;
+                if (interviewerUuid) {
+                    const start = date;
+                    const durationMinutes = dto.duration ?? mainInterview.duration ?? 60;
+                    const end = new Date(date.getTime() + durationMinutes * 60 * 1000);
+
+                    const overlappingEvent = await tx.userEvents.findFirst({
+                        where: {
+                            company_id: companyId,
+                            user_id: interviewerUuid,
+                            AND: [
+                                { start_datetime: { lt: end } },
+                                { end_datetime: { gt: start } }
+                            ]
+                        }
+                    });
+
+                    if (overlappingEvent) {
+                        this.logger.warn(
+                            `El entrevistador (${interviewerUuid}) ya tiene un evento que se cruza en el horario ${start.toISOString()} - ${end.toISOString()}`
+                        );
+                    }
+
+                    const candidateFullName = `${postulant.nombre} ${postulant.primerApellido} ${postulant.segundoApellido || ''}`.trim();
+                    const eventDetails = [
+                        `Candidato: ${candidateFullName}`,
+                        meetingData?.url ? `Enlace: ${meetingData.url}` : null,
+                        mainInterview.location ? `Lugar: ${mainInterview.location}` : null,
+                        mainInterview.comment ? `Notas: ${mainInterview.comment}` : null,
+                    ]
+                        .filter(Boolean)
+                        .join('\n');
+
+                    await tx.userEvents.create({
+                        data: {
+                            company_id: companyId,
+                            user_id: interviewerUuid,
+                            title: `Entrevista: ${dto.title} - ${candidateFullName}`,
+                            description: eventDetails || mainInterview.description || 'Entrevista programada',
+                            start_datetime: start,
+                            end_datetime: end,
+                            color: 'indigo',
+                            is_all_day: false,
+                            created_at: new Date(),
+                            updated_at: new Date(),
+                        }
+                    });
+                }
 
                 // Registrar movimiento en el histórico de forma segura
                 await tx.historicoMovimientos.create({
@@ -269,12 +329,7 @@ export class InterviewsService {
                 }
             });
 
-            if (mainInterview.interview_type === 'PERSONA' && mainInterview.interviewer_id && mainInterview.interviewer_id !== 0) {
-                const interviewer = await this.prisma.empleados.findFirst({
-                    where: { idEmpleado: mainInterview.interviewer_id },
-                    include: { auth_user: true }
-                });
-
+            if (interviewer) {
                 await this.notifications.notify({
                     userUuid: interviewer?.auth_user?.uuid || '',
                     notificationTypeCode: 'INTERVIEW_SCHEDULED_INTERVIEWER',
