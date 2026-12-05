@@ -167,36 +167,37 @@ model CatDocumentos {
 }
 
 model CatEmpresas {
-  idEmpresa              Int                      @id @default(autoincrement())
-  idTenant               Int?
-  razon_social           String                   @db.VarChar(200)
-  nombre_comercial       String                   @db.VarChar(200)
-  correo                 String?                  @db.VarChar(200)
-  telefono               String?                  @db.VarChar(20)
-  rfc                    String?                  @db.VarChar(13)
-  logo_empresa           String?                  @db.VarChar(300)
-  fechaRegistro          DateTime?                @default(now()) @db.DateTime(0)
-  usuarioRegistro        String?                  @db.VarChar(100)
-  activo                 Boolean?                 @default(true)
-  CatCentroCostos        CatCentroCostos[]
-  CatRegistrosPatronales CatRegistrosPatronales[]
-  CatUnidadesOperativas  CatUnidadesOperativas[]
-  ComAudiencias          ComAudiencias[]
-  ComComunicados         ComComunicados[]
-  ComConfigEmpresa       ComConfigEmpresa?
-  ComPerfilesCanal       ComPerfilesCanal[]
-  ComReglasRecordatorio  ComReglasRecordatorio[]
-  CursoConstanciasDc3    CursoConstanciaDc3[]
-  DomicilioEmpresas      DomicilioEmpresas[]
-  Integraciones          Integraciones[]
-  RelUsuarioEmpresa      RelUsuarioEmpresa[]
-  ReportesDc4            ReporteDc4[]
-  RutaAprendizajes       RutaAprendizaje[]
-  RutaAsignaciones       RutaAsignacion[]
-  RutaLotes              RutaLote[]
-  Vacantes               Vacantes[]
-  WaConsumo              WaConsumo[]
-  WaTopes                WaTopes[]
+  idEmpresa                        Int                                @id @default(autoincrement())
+  idTenant                         Int?
+  razon_social                     String                             @db.VarChar(200)
+  nombre_comercial                 String                             @db.VarChar(200)
+  correo                           String?                            @db.VarChar(200)
+  telefono                         String?                            @db.VarChar(20)
+  rfc                              String?                            @db.VarChar(13)
+  logo_empresa                     String?                            @db.VarChar(300)
+  fechaRegistro                    DateTime?                          @default(now()) @db.DateTime(0)
+  usuarioRegistro                  String?                            @db.VarChar(100)
+  activo                           Boolean?                           @default(true)
+  CatCentroCostos                  CatCentroCostos[]
+  CatRegistrosPatronales           CatRegistrosPatronales[]
+  CatUnidadesOperativas            CatUnidadesOperativas[]
+  ComAudiencias                    ComAudiencias[]
+  ComComunicados                   ComComunicados[]
+  ComConfigEmpresa                 ComConfigEmpresa?
+  ComPerfilesCanal                 ComPerfilesCanal[]
+  ComReglasRecordatorio            ComReglasRecordatorio[]
+  CursoConstanciasDc3              CursoConstanciaDc3[]
+  DomicilioEmpresas                DomicilioEmpresas[]
+  Integraciones                    Integraciones[]
+  ProgramacionesCalendarioEmpleado ProgramacionesCalendarioEmpleado[]
+  RelUsuarioEmpresa                RelUsuarioEmpresa[]
+  ReportesDc4                      ReporteDc4[]
+  RutaAprendizajes                 RutaAprendizaje[]
+  RutaAsignaciones                 RutaAsignacion[]
+  RutaLotes                        RutaLote[]
+  Vacantes                         Vacantes[]
+  WaConsumo                        WaConsumo[]
+  WaTopes                          WaTopes[]
 }
 
 model CatEquipo {
@@ -3318,13 +3319,16 @@ model CalendarioLaboralEmpleado {
   fecha                            DateTime                           @db.Date
   tipoDia                          String                             @default("LABORAL") @db.VarChar(20)
   observaciones                    String?                            @db.VarChar(500)
+  idProgramacionMasiva             BigInt?
   fechaRegistro                    DateTime?                          @default(now()) @db.Timestamp(0)
   fechaActualizacion               DateTime?                          @default(now()) @db.Timestamp(0)
   Empleados                        Empleados                          @relation(fields: [idEmpleado], references: [idEmpleado], onDelete: Cascade, map: "FK_Calendario_Empleado")
+  ProgramacionesCalendarioEmpleado ProgramacionesCalendarioEmpleado?  @relation(fields: [idProgramacionMasiva], references: [idProgramacionMasiva], map: "FK_Calendario_ProgramacionMasiva")
   DetalleCalendarioLaboralEmpleado DetalleCalendarioLaboralEmpleado[]
 
   @@unique([idEmpleado, fecha], map: "UK_Calendario_Empleado_Fecha")
   @@index([fecha], map: "IDX_Calendario_Fecha")
+  @@index([idProgramacionMasiva], map: "IDX_Calendario_ProgramacionMasiva")
 }
 
 model DetalleCalendarioLaboralEmpleado {
@@ -3647,6 +3651,29 @@ model CursoTiempoDiario {
 
   @@id([idParticipante, fecha])
   @@index([idTenant], map: "idx_tiempo_tenant")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ProgramacionesCalendarioEmpleado {
+  idProgramacionMasiva      BigInt                      @id @default(autoincrement())
+  idTenant                  Int?
+  idEmpresa                 Int
+  fecha                     DateTime                    @db.Date
+  origenFecha               String                      @default("holiday") @db.VarChar(20)
+  holidayId                 String?                     @db.VarChar(60)
+  tipoDia                   String                      @default("DESCANSO") @db.VarChar(20)
+  observaciones             String?                     @db.VarChar(500)
+  modoAudiencia             String                      @default("include") @db.VarChar(20)
+  incluirTodaEmpresa        Boolean                     @default(false)
+  filtrosJson               Json?
+  idUsuarioRegistro         String?                     @db.VarChar(36)
+  fechaRegistro             DateTime?                   @default(now()) @db.Timestamp(0)
+  fechaActualizacion        DateTime?                   @default(now()) @db.Timestamp(0)
+  CalendarioLaboralEmpleado CalendarioLaboralEmpleado[]
+  CatEmpresas               CatEmpresas                 @relation(fields: [idEmpresa], references: [idEmpresa], onDelete: Cascade, map: "FK_ProgCalendario_Empresa")
+
+  @@index([idEmpresa, fecha], map: "IDX_ProgCalendario_Empresa_Fecha")
+  @@index([idTenant], map: "IDX_ProgCalendario_Tenant")
 }
 
 enum Entrevistas_interview_type {
