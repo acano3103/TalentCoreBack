@@ -43,7 +43,12 @@ export class VacationsService {
     return 32;
   }
 
-  async getEmployeeBalance(activeUser: ActiveUserDto, companyId: number, employeeId: number) {
+  async getEmployeeBalance(
+    activeUser: ActiveUserDto,
+    companyId: number,
+    employeeId: number,
+    range?: { startDate?: string; endDate?: string },
+  ) {
     // 1. Obtener datos del empleado
     const employee = await this.employeeService.findOne(companyId, employeeId);
     if (!employee) {
@@ -114,7 +119,7 @@ export class VacationsService {
 
     const availableDays = entitledDays - (usedDays + pendingDays);
 
-    // 5. Analizar días laborales y descansos a partir de los horarios del empleado
+    // 5. Días laborales y descansos semanales base (HorariosEmpleado / employee.horarios)
     const workingDaysSet = new Set<number>();
     if (Array.isArray(employee.horarios)) {
       employee.horarios.forEach((h: { DiaSemana: string }) => {
@@ -129,7 +134,55 @@ export class VacationsService {
     const workingDays = workingDaysSet.size > 0 ? Array.from(workingDaysSet) : [1, 2, 3, 4, 5];
     const restDays = [0, 1, 2, 3, 4, 5, 6].filter((d) => !workingDays.includes(d));
 
-    // 6. Restricciones corporativas de fecha
+    // 6. Consultar excepciones de CalendarioLaboralEmpleado (tienen prioridad sobre el horario semanal)
+    const todayStartUtc = new Date(
+      Date.UTC(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0, 0),
+    );
+
+    const dateFilter: { gte?: Date; lte?: Date } = {
+      gte: range?.startDate ? new Date(`${range.startDate}T00:00:00.000Z`) : todayStartUtc,
+    };
+
+    if (range?.endDate) {
+      dateFilter.lte = new Date(`${range.endDate}T00:00:00.000Z`);
+    }
+
+    const exceptions = await this.prisma.calendarioLaboralEmpleado.findMany({
+      where: {
+        idEmpleado: employeeId,
+        fecha: dateFilter,
+      },
+      orderBy: {
+        fecha: 'asc',
+      },
+      select: {
+        fecha: true,
+        tipoDia: true,
+        observaciones: true,
+      },
+    });
+
+    const calendarExceptions = exceptions.map((ex) => {
+      const fechaStr =
+        ex.fecha instanceof Date
+          ? ex.fecha.toISOString().slice(0, 10)
+          : String(ex.fecha ?? '').slice(0, 10);
+
+      return {
+        fecha: fechaStr,
+        tipoDia: ex.tipoDia === 'DESCANSO' ? 'DESCANSO' : 'LABORAL',
+        observaciones: ex.observaciones ?? null,
+      };
+    });
+
+    const exceptionByDate = new Map<string, 'DESCANSO' | 'LABORAL'>(
+      calendarExceptions.map((ex) => [
+        ex.fecha,
+        ex.tipoDia === 'DESCANSO' ? 'DESCANSO' : 'LABORAL',
+      ]),
+    );
+
+    // 7. Restricciones corporativas de fecha
     const minNoticeDays = vacationRules.diasAnticipacionMinima ?? 0;
     const earliestAllowedDate = new Date(today);
     earliestAllowedDate.setDate(earliestAllowedDate.getDate() + minNoticeDays);
@@ -153,6 +206,7 @@ export class VacationsService {
       schedule: {
         workingDays,
         restDays,
+        calendarExceptions,
       },
       constraints: {
         diasAnticipacionMinima: minNoticeDays,
@@ -160,6 +214,14 @@ export class VacationsService {
         mesesBloqueados: vacationRules.mesesBloqueados || [],
         diasMinimosPorSolicitud: vacationRules.diasMinimosPorSolicitud || 1,
         permitirSaldoNegativo: !!vacationRules.permitirSaldoNegativo,
+      },
+      // Helper útil en memoria si el backend también calcula días laborales de un rango
+      _resolveIsWorkingDay: (dateStr: string, dayOfWeek: number): boolean => {
+        const override = exceptionByDate.get(dateStr);
+        if (override) {
+          return override === 'LABORAL';
+        }
+        return workingDays.includes(dayOfWeek);
       },
     };
   }

@@ -14,6 +14,7 @@ import {
     EmployeeCalendarDayType,
     SaveEmployeeCalendarDayDto,
 } from './dto/save-employee-calendar-day.dto';
+import { SaveBulkSchedulesPayload } from './interfaces/employee-schedules.interface';
 
 @Injectable()
 export class EmployeeSchedulesService {
@@ -56,14 +57,12 @@ export class EmployeeSchedulesService {
             year?: number;
             search?: string;
             idSite?: string;
-            idUnidadOperativa?: string;
+            idPuesto?: string;
             idArea?: string;
         },
     ) {
         if (!activeUser.idTenant) {
-            throw new InternalServerErrorException(
-                'El usuario no tiene un tenant asignado.',
-            );
+            throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
         }
 
         const page = filters.page ?? 1;
@@ -74,49 +73,35 @@ export class EmployeeSchedulesService {
         const year = filters.year ?? now.getFullYear();
 
         if (!Number.isInteger(page) || page < 1) {
-            throw new BadRequestException(
-                'El número de página no es válido.',
-            );
+            throw new BadRequestException('El número de página no es válido.',);
         }
 
         if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
-            throw new BadRequestException(
-                'El límite debe ser un número entre 1 y 100.',
-            );
+            throw new BadRequestException('El límite debe ser un número entre 1 y 100.',);
         }
 
         if (!Number.isInteger(month) || month < 1 || month > 12) {
-            throw new BadRequestException(
-                'El mes debe estar entre 1 y 12.',
-            );
+            throw new BadRequestException('El mes debe estar entre 1 y 12.',);
         }
 
         if (!Number.isInteger(year) || year < 2000 || year > 2100) {
-            throw new BadRequestException(
-                'El año no es válido.',
-            );
+            throw new BadRequestException('El año no es válido.',);
         }
 
-        const parseOptionalId = (
-            value?: string,
-        ): number | undefined => {
+        const parseOptionalId = (value?: string): number | undefined => {
             if (!value?.trim()) return undefined;
 
             const parsed = Number(value);
 
             if (!Number.isInteger(parsed) || parsed <= 0) {
-                throw new BadRequestException(
-                    `El filtro "${value}" no contiene un identificador válido.`,
-                );
+                throw new BadRequestException(`El filtro "${value}" no contiene un identificador válido.`,);
             }
 
             return parsed;
         };
 
         const idSite = parseOptionalId(filters.idSite);
-        const idUnidadOperativa = parseOptionalId(
-            filters.idUnidadOperativa,
-        );
+        const idPuesto = parseOptionalId(filters.idPuesto);
         const idArea = parseOptionalId(filters.idArea);
 
         const skip = (page - 1) * limit;
@@ -139,8 +124,8 @@ export class EmployeeSchedulesService {
             ? Prisma.sql`AND ep.idSite = ${idSite}`
             : Prisma.empty;
 
-        const operationalUnitCondition = idUnidadOperativa
-            ? Prisma.sql`AND s.idUnidadOperativa = ${idUnidadOperativa}`
+        const positionCondition = idPuesto
+            ? Prisma.sql`AND ep.idPuesto = ${idPuesto}`
             : Prisma.empty;
 
         const areaCondition = idArea
@@ -168,7 +153,6 @@ export class EmployeeSchedulesService {
                 ep.segundoApellido,
                 ep.idSite,
                 s.Descripcion AS nombreSite,
-                s.idUnidadOperativa,
                 p.idPuesto,
                 p.NombrePuesto AS nombrePuesto,
                 p.idArea,
@@ -185,7 +169,7 @@ export class EmployeeSchedulesService {
                 AND ep.activo = 1
                 ${searchCondition}
                 ${siteCondition}
-                ${operationalUnitCondition}
+                ${positionCondition}
                 ${areaCondition}
             ORDER BY
                 ep.nombre ASC,
@@ -211,7 +195,7 @@ export class EmployeeSchedulesService {
                 AND ep.activo = 1
                 ${searchCondition}
                 ${siteCondition}
-                ${operationalUnitCondition}
+                ${positionCondition}
                 ${areaCondition};
         `;
 
@@ -967,5 +951,608 @@ export class EmployeeSchedulesService {
                 fecha: date,
             };
         });
+    }
+
+    /**
+     * Obtiene todos los empleados activos (sin paginar) que cumplen con los filtros
+     * múltiples de puestos, áreas y ubicaciones para previsualizar en programación masiva.
+     */
+    async findEmployeesByBulkFilters(
+        activeUser: ActiveUserDto,
+        companyId: number,
+        filters: {
+            idPuesto?: string | string[];
+            idArea?: string | string[];
+            idSite?: string | string[];
+            search?: string;
+        },
+    ) {
+        if (!activeUser.idTenant) {
+            throw new InternalServerErrorException(
+                'El usuario no tiene un tenant asignado.',
+            );
+        }
+
+        const parseIdList = (
+            input?: string | string[],
+            filterName = 'filtro',
+        ): number[] => {
+            if (!input) return [];
+
+            const rawItems = Array.isArray(input) ? input : [input];
+            const flattened = rawItems
+                .flatMap((item) => String(item).split(','))
+                .map((item) => item.trim())
+                .filter((item) => item.length > 0);
+
+            const uniqueIds = new Set<number>();
+
+            for (const raw of flattened) {
+                const parsed = Number(raw);
+                if (!Number.isInteger(parsed) || parsed <= 0) {
+                    throw new BadRequestException(
+                        `El ${filterName} "${raw}" no contiene un identificador válido.`,
+                    );
+                }
+                uniqueIds.add(parsed);
+            }
+
+            return Array.from(uniqueIds);
+        };
+
+        const positionIds = parseIdList(filters.idPuesto, 'idPuesto');
+        const areaIds = parseIdList(filters.idArea, 'idArea');
+        const siteIds = parseIdList(filters.idSite, 'idSite');
+        const search = filters.search?.trim();
+
+        const positionsCondition =
+            positionIds.length > 0
+                ? Prisma.sql`AND ep.idPuesto IN (${Prisma.join(positionIds)})`
+                : Prisma.empty;
+
+        const areasCondition =
+            areaIds.length > 0
+                ? Prisma.sql`AND p.idArea IN (${Prisma.join(areaIds)})`
+                : Prisma.empty;
+
+        const sitesCondition =
+            siteIds.length > 0
+                ? Prisma.sql`AND ep.idSite IN (${Prisma.join(siteIds)})`
+                : Prisma.empty;
+
+        const searchCondition = search
+            ? Prisma.sql`
+                AND (
+                    ep.numeroEmpleado LIKE ${`%${search}%`}
+                    OR ep.nombre LIKE ${`%${search}%`}
+                    OR ep.primerApellido LIKE ${`%${search}%`}
+                    OR ep.segundoApellido LIKE ${`%${search}%`}
+                    OR ep.correo LIKE ${`%${search}%`}
+                    OR p.NombrePuesto LIKE ${`%${search}%`}
+                )
+            `
+            : Prisma.empty;
+
+        const rows = await this.prisma.$queryRaw<any[]>`
+            SELECT
+                ep.idEmpleado,
+                ep.numeroEmpleado,
+                ep.nombre,
+                ep.primerApellido,
+                ep.segundoApellido,
+                ep.correo,
+                ep.idSite,
+                s.Descripcion AS nombreSite,
+                ep.idPuesto,
+                p.NombrePuesto AS nombrePuesto,
+                p.idArea,
+                a.Descripcion AS nombreArea
+            FROM Empleados ep
+            LEFT JOIN CatPuestos p
+                ON p.idPuesto = ep.idPuesto
+            LEFT JOIN CatAreas a
+                ON a.idArea = p.idArea
+            LEFT JOIN CatSites s
+                ON s.idSite = ep.idSite
+            WHERE ep.idEmpresa = ${companyId}
+                AND ep.idTenant = ${activeUser.idTenant}
+                AND ep.activo = 1
+                ${positionsCondition}
+                ${areasCondition}
+                ${sitesCondition}
+                ${searchCondition}
+            ORDER BY
+                ep.nombre ASC,
+                ep.primerApellido ASC,
+                ep.segundoApellido ASC;
+        `;
+
+        const employees = rows.map((row) => ({
+            idEmpleado: Number(row.idEmpleado),
+            numeroEmpleado: row.numeroEmpleado ?? null,
+            nombre: row.nombre ?? '',
+            primerApellido: row.primerApellido ?? '',
+            segundoApellido: row.segundoApellido ?? '',
+            nombreCompleto: [
+                row.nombre,
+                row.primerApellido,
+                row.segundoApellido,
+            ]
+                .filter(Boolean)
+                .join(' '),
+            correo: row.correo ?? null,
+            idSite: row.idSite !== null ? Number(row.idSite) : null,
+            nombreSite: row.nombreSite ?? null,
+            idPuesto: row.idPuesto !== null ? Number(row.idPuesto) : null,
+            nombrePuesto: row.nombrePuesto ?? null,
+            idArea: row.idArea !== null ? Number(row.idArea) : null,
+            nombreArea: row.nombreArea ?? null,
+        }));
+
+        return {
+            total: employees.length,
+            data: employees,
+        };
+    }
+
+    async saveBulkSchedules(
+        activeUser: ActiveUserDto,
+        companyId: number,
+        payload: SaveBulkSchedulesPayload,
+    ) {
+        if (!activeUser.idTenant) {
+            throw new InternalServerErrorException(
+                'El usuario no tiene un tenant asignado.',
+            );
+        }
+
+        const dateStr = String(payload?.date ?? '').trim();
+        this.validateDate(dateStr);
+        const parsedDate = new Date(`${dateStr}T00:00:00.000Z`);
+
+        const tipoDia = payload?.tipoDia;
+        if (tipoDia !== 'LABORAL' && tipoDia !== 'DESCANSO') {
+            throw new BadRequestException(
+                'El tipo de día debe ser LABORAL o DESCANSO.',
+            );
+        }
+
+        const turnos = Array.isArray(payload?.turnos) ? payload.turnos : [];
+        if (tipoDia === 'LABORAL') {
+            if (turnos.length === 0) {
+                throw new BadRequestException(
+                    'Debes enviar al menos un turno para una jornada LABORAL.',
+                );
+            }
+            for (const turno of turnos) {
+                if (
+                    !turno.HoraEntrada ||
+                    !turno.HoraSalida ||
+                    !turno.Modalidad
+                ) {
+                    throw new BadRequestException(
+                        'Cada turno debe incluir HoraEntrada, HoraSalida y Modalidad.',
+                    );
+                }
+            }
+        }
+
+        const sourceMode =
+            payload?.sourceMode === 'manual' ? 'manual' : 'holiday';
+        const holidayId =
+            sourceMode === 'holiday' ? (payload?.holidayId ?? null) : null;
+        const observaciones = payload?.observaciones?.trim() || null;
+        const audienceMode =
+            payload?.audience?.mode === 'exclude' ? 'exclude' : 'include';
+        const includeAllCompany = Boolean(payload?.audience?.allCompany);
+
+        const listedEmployeeIds = Array.from(
+            new Set(
+                (payload?.employeeIds ?? [])
+                    .map((id) => Number(id))
+                    .filter((id) => Number.isInteger(id) && id > 0),
+            ),
+        );
+
+        // Obtener empleados activos de la empresa/tenant mediante Prisma.
+        const activeEmployees = await this.prisma.empleados.findMany({
+            where: {
+                idEmpresa: companyId,
+                idTenant: activeUser.idTenant,
+                activo: true,
+            },
+            select: {
+                idEmpleado: true,
+                numeroEmpleado: true,
+            },
+        });
+
+        const listedSet = new Set(listedEmployeeIds);
+        const targetEmployees =
+            audienceMode === 'exclude'
+                ? activeEmployees.filter((emp) => !listedSet.has(emp.idEmpleado))
+                : activeEmployees.filter((emp) => listedSet.has(emp.idEmpleado));
+
+        if (targetEmployees.length === 0) {
+            throw new BadRequestException(
+                'No hay empleados válidos para aplicar la programación masiva.',
+            );
+        }
+
+        const numericUserId =
+            typeof activeUser.id === 'number'
+                ? activeUser.id
+                : Number.isFinite(Number(activeUser.id)) &&
+                    activeUser.id !== null &&
+                    activeUser.id !== undefined
+                    ? Number(activeUser.id)
+                    : null;
+
+        const username =
+            (activeUser as any)?.username ??
+            (activeUser as any)?.correo ??
+            String(numericUserId ?? 'sistema');
+
+        const filtrosJson = {
+            allCompany: includeAllCompany,
+            positionIds: payload?.audience?.positionIds ?? [],
+            areaIds: payload?.audience?.areaIds ?? [],
+            siteIds: payload?.audience?.siteIds ?? [],
+            manualEmployeeIds: payload?.audience?.manualEmployeeIds ?? [],
+            listedEmployeeIds,
+        };
+
+        const normalizedTurnos =
+            tipoDia === 'LABORAL'
+                ? turnos.map((turno, index) => ({
+                    numeroTurno: turno.numeroTurno ?? index + 1,
+                    HoraEntrada: this.parseTimeToPrismaDate(turno.HoraEntrada),
+                    HoraSalida: this.parseTimeToPrismaDate(turno.HoraSalida),
+                    Modalidad: turno.Modalidad,
+                }))
+                : [];
+
+        const targetEmployeeIds = targetEmployees.map((emp) => emp.idEmpleado);
+
+        return this.prisma.$transaction(
+            async (tx) => {
+                // 1. Crear cabecera de la programación masiva.
+                const createdBatch =
+                    await tx.programacionesCalendarioEmpleado.create({
+                        data: {
+                            idTenant: activeUser.idTenant,
+                            idEmpresa: companyId,
+                            fecha: parsedDate,
+                            origenFecha: sourceMode,
+                            holidayId,
+                            tipoDia,
+                            observaciones,
+                            modoAudiencia: audienceMode,
+                            incluirTodaEmpresa: includeAllCompany,
+                            filtrosJson,
+                            idUsuarioRegistro:
+                                numericUserId !== null
+                                    ? String(numericUserId)
+                                    : null,
+                        },
+                    });
+
+                const idProgramacionMasiva = Number(
+                    createdBatch.idProgramacionMasiva,
+                );
+
+                // Consultar en una sola tanda los calendarios ya existentes para esa fecha.
+                const existingCalendars =
+                    await tx.calendarioLaboralEmpleado.findMany({
+                        where: {
+                            idEmpleado: {
+                                in: targetEmployeeIds,
+                            },
+                            fecha: parsedDate,
+                        },
+                        select: {
+                            idCalendario: true,
+                            idEmpleado: true,
+                        },
+                    });
+
+                const existingByEmployeeId = new Map<number, bigint>(
+                    existingCalendars.map((row) => [
+                        row.idEmpleado,
+                        row.idCalendario,
+                    ]),
+                );
+
+                // 2. Aplicar la excepción a cada empleado objetivo.
+                for (const emp of targetEmployees) {
+                    const existingIdCalendario = existingByEmployeeId.get(
+                        emp.idEmpleado,
+                    );
+
+                    let idCalendario: bigint;
+
+                    if (existingIdCalendario !== undefined) {
+                        const updatedCalendar =
+                            await tx.calendarioLaboralEmpleado.update({
+                                where: {
+                                    idCalendario: existingIdCalendario,
+                                },
+                                data: {
+                                    tipoDia,
+                                    observaciones,
+                                    idProgramacionMasiva:
+                                        BigInt(idProgramacionMasiva),
+                                },
+                                select: {
+                                    idCalendario: true,
+                                },
+                            });
+
+                        idCalendario = updatedCalendar.idCalendario;
+
+                        // Limpia turnos anteriores para evitar residuos si antes era LABORAL.
+                        await tx.detalleCalendarioLaboralEmpleado.deleteMany({
+                            where: {
+                                idCalendario,
+                            },
+                        });
+                    } else {
+                        const createdCalendar =
+                            await tx.calendarioLaboralEmpleado.create({
+                                data: {
+                                    idEmpleado: emp.idEmpleado,
+                                    fecha: parsedDate,
+                                    tipoDia,
+                                    observaciones,
+                                    idProgramacionMasiva:
+                                        BigInt(idProgramacionMasiva),
+                                },
+                                select: {
+                                    idCalendario: true,
+                                },
+                            });
+
+                        idCalendario = createdCalendar.idCalendario;
+                    }
+
+                    if (tipoDia === 'LABORAL' && normalizedTurnos.length > 0) {
+                        await tx.detalleCalendarioLaboralEmpleado.createMany({
+                            data: normalizedTurnos.map((turno) => ({
+                                idCalendario,
+                                numeroTurno: turno.numeroTurno,
+                                HoraEntrada: turno.HoraEntrada,
+                                HoraSalida: turno.HoraSalida,
+                                Modalidad: turno.Modalidad,
+                            })),
+                        });
+                    }
+                }
+
+                // 3. Registrar movimiento en histórico.
+                await tx.historicoMovimientos.create({
+                    data: {
+                        idUsuario: numericUserId,
+                        idEmpresa: companyId,
+                        accion: 'CREAR',
+                        tablaOrigen: 'ProgramacionesCalendarioEmpleado',
+                        idRegistro: String(idProgramacionMasiva),
+                        descripcion: `El usuario ${username} aplicó programación masiva (${tipoDia}) para ${targetEmployees.length} empleados en la fecha ${dateStr}.`,
+                        fechaCreacion: new Date(),
+                    },
+                });
+
+                return {
+                    success: true,
+                    message: `Programación masiva aplicada a ${targetEmployees.length} empleados.`,
+                    idProgramacionMasiva,
+                    fecha: dateStr,
+                    tipoDia,
+                    totalEmpleados: targetEmployees.length,
+                };
+            },
+            {
+                maxWait: 20_000,
+                timeout: 180_000, // 3 minutos
+            },
+        );
+    }
+
+    /**
+     * Obtiene las programaciones masivas registradas para la empresa y tenant.
+     */
+    async findBulkSchedules(activeUser: ActiveUserDto, companyId: number) {
+        if (!activeUser.idTenant) {
+            throw new InternalServerErrorException(
+                'El usuario no tiene un tenant asignado.',
+            );
+        }
+
+        const batches =
+            await this.prisma.programacionesCalendarioEmpleado.findMany({
+                where: {
+                    idEmpresa: companyId,
+                    idTenant: activeUser.idTenant,
+                },
+                orderBy: {
+                    fechaRegistro: 'desc',
+                },
+                include: {
+                    _count: {
+                        select: {
+                            CalendarioLaboralEmpleado: true,
+                        },
+                    },
+                },
+            });
+
+        return batches.map((batch: any) => {
+            const formattedDate =
+                batch.fecha instanceof Date
+                    ? batch.fecha.toISOString().slice(0, 10)
+                    : String(batch.fecha ?? '').slice(0, 10);
+
+            return {
+                idProgramacionMasiva: Number(batch.idProgramacionMasiva),
+                fecha: formattedDate,
+                origenFecha:
+                    batch.origenFecha === 'manual' ? 'manual' : 'holiday',
+                holidayId: batch.holidayId ?? null,
+                tipoDia: batch.tipoDia === 'LABORAL' ? 'LABORAL' : 'DESCANSO',
+                observaciones: batch.observaciones ?? null,
+                modoAudiencia:
+                    batch.modoAudiencia === 'exclude' ? 'exclude' : 'include',
+                incluirTodaEmpresa: Boolean(batch.incluirTodaEmpresa),
+                totalEmpleados: Number(
+                    batch._count?.CalendarioLaboralEmpleado ?? 0,
+                ),
+                fechaRegistro: batch.fechaRegistro ?? null,
+            };
+        });
+    }
+
+    /**
+     * Elimina una programación masiva y revierte todas las excepciones
+     * de CalendarioLaboralEmpleado vinculadas a ese lote.
+     */
+    async deleteBulkSchedule(
+        user: ActiveUserDto,
+        companyId: number,
+        batchId: number,
+    ) {
+        if (!user.idTenant) {
+            throw new InternalServerErrorException(
+                'El usuario no tiene un tenant asignado.',
+            );
+        }
+
+        const numericUserId =
+            typeof user.id === 'number'
+                ? user.id
+                : Number.isFinite(Number(user.id)) &&
+                    user.id !== null &&
+                    user.id !== undefined
+                    ? Number(user.id)
+                    : null;
+
+        const username =
+            (user as any)?.username ??
+            (user as any)?.correo ??
+            String(numericUserId ?? 'sistema');
+
+        return this.prisma.$transaction(async (tx) => {
+            const existingBatch =
+                await tx.programacionesCalendarioEmpleado.findFirst({
+                    where: {
+                        idProgramacionMasiva: BigInt(batchId),
+                        idEmpresa: companyId,
+                        idTenant: user.idTenant,
+                    },
+                    select: {
+                        idProgramacionMasiva: true,
+                        fecha: true,
+                        tipoDia: true,
+                    },
+                });
+
+            if (!existingBatch) {
+                throw new NotFoundException(
+                    'No existe la programación masiva indicada.',
+                );
+            }
+
+            const linkedSchedules =
+                await tx.calendarioLaboralEmpleado.findMany({
+                    where: {
+                        idProgramacionMasiva: BigInt(batchId),
+                    },
+                    select: {
+                        idCalendario: true,
+                    },
+                });
+
+            const calendarIds = linkedSchedules.map((item) => item.idCalendario);
+
+            if (calendarIds.length > 0) {
+                await tx.detalleCalendarioLaboralEmpleado.deleteMany({
+                    where: {
+                        idCalendario: {
+                            in: calendarIds,
+                        },
+                    },
+                });
+
+                await tx.calendarioLaboralEmpleado.deleteMany({
+                    where: {
+                        idCalendario: {
+                            in: calendarIds,
+                        },
+                    },
+                });
+            }
+
+            await tx.programacionesCalendarioEmpleado.delete({
+                where: {
+                    idProgramacionMasiva: BigInt(batchId),
+                },
+            });
+
+            const formattedDate =
+                existingBatch.fecha instanceof Date
+                    ? existingBatch.fecha.toISOString().slice(0, 10)
+                    : String(existingBatch.fecha ?? '').slice(0, 10);
+
+            await tx.historicoMovimientos.create({
+                data: {
+                    idUsuario: numericUserId,
+                    idEmpresa: companyId,
+                    accion: 'ELIMINAR',
+                    tablaOrigen: 'ProgramacionesCalendarioEmpleado',
+                    idRegistro: String(batchId),
+                    descripcion: `El usuario ${username} eliminó la programación masiva #${batchId} (${existingBatch.tipoDia}) de la fecha ${formattedDate} y revirtió ${calendarIds.length} registros de calendario.`,
+                    fechaCreacion: new Date(),
+                },
+            });
+
+            return {
+                success: true,
+                message:
+                    'La programación masiva y sus excepciones asociadas se eliminaron correctamente.',
+                idProgramacionMasiva: batchId,
+                registrosEliminados: calendarIds.length,
+            };
+        });
+    }
+
+    // ------------------------------------------------------------
+    // HELPERS
+    // ------------------------------------------------------------
+
+    private parseTimeToPrismaDate(timeStr: string): Date {
+        const trimmed = String(timeStr ?? '').trim();
+        const match = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+        if (!match) {
+            throw new BadRequestException(
+                `Formato de hora inválido: "${timeStr}". Se espera HH:mm.`,
+            );
+        }
+
+        const hours = Number(match[1]);
+        const minutes = Number(match[2]);
+        const seconds = match[3] ? Number(match[3]) : 0;
+
+        if (
+            hours < 0 ||
+            hours > 23 ||
+            minutes < 0 ||
+            minutes > 59 ||
+            seconds < 0 ||
+            seconds > 59
+        ) {
+            throw new BadRequestException(
+                `Hora fuera de rango: "${timeStr}".`,
+            );
+        }
+
+        return new Date(Date.UTC(1970, 0, 1, hours, minutes, seconds, 0));
     }
 }
