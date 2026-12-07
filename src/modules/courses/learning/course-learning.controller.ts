@@ -42,6 +42,19 @@ export class CourseLearningController {
         return this.courseLearningService.findMyProfile(companyId, activeUser);
     }
 
+    // Endpoint para listar los cursos presenciales y en línea en vivo asignados al empleado logueado
+    @Get('live')
+    @ApiOperation({ summary: 'List the in-person and live online courses assigned to the logged employee', description: SWAGGER_AUTH_DESCRIPTION })
+    @ApiResponse({ status: 200, description: 'Assigned live courses with next session and attendance summary' })
+    @ApiResponse({ status: 404, description: 'The user has no employee in this company' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    findMyLive(
+        @Param('companyId', ParseIntPipe) companyId: number,
+        @GetActiveUser() activeUser: ActiveUserDto,
+    ) {
+        return this.courseLearningService.findMyLiveCourses(companyId, activeUser);
+    }
+
     // Endpoint para abrir un curso asignado (lecciones y quiz SIN respuestas correctas)
     @Get(':sessionId')
     @ApiOperation({ summary: 'Get an assigned async course to take it (quiz without answers)', description: SWAGGER_AUTH_DESCRIPTION })
@@ -54,6 +67,20 @@ export class CourseLearningController {
         @GetActiveUser() activeUser: ActiveUserDto,
     ) {
         return this.courseLearningService.findMyCourse(companyId, sessionId, activeUser);
+    }
+
+    // Endpoint para ver el detalle de un curso presencial o en vivo del empleado logueado
+    @Get('live/:sessionId')
+    @ApiOperation({ summary: 'Get the detail of a live course assigned to the logged employee', description: SWAGGER_AUTH_DESCRIPTION })
+    @ApiResponse({ status: 200, description: 'Live course detail with classes and attendance' })
+    @ApiResponse({ status: 404, description: 'The course is not assigned to the logged employee' })
+    @ApiResponse({ status: 401, description: 'Unauthorized' })
+    findMyLiveById(
+        @Param('companyId', ParseIntPipe) companyId: number,
+        @Param('sessionId', ParseIntPipe) sessionId: number,
+        @GetActiveUser() activeUser: ActiveUserDto,
+    ) {
+        return this.courseLearningService.findMyLiveCourseById(companyId, sessionId, activeUser);
     }
 
     // Endpoint para completar una lección: califica el quiz en el servidor y guarda el avance
