@@ -110,6 +110,8 @@ export class TenantsService {
       ai_job_description: false,
       ai_cv_profiler: false,
       ai_video_interviews: false,
+      ai_courses: false,
+      ai_roleplays: false,
     };
 
     // Sobrescribimos solo los que ya existan configurados

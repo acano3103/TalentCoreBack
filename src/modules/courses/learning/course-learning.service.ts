@@ -39,7 +39,7 @@ export class CourseLearningService {
     ) { }
 
     // HELPERS PRIVADOS
-   
+
     private getTenantOrThrow(user: ActiveUserDto): number {
         if (!user.idTenant) {
             throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
@@ -277,6 +277,83 @@ export class CourseLearningService {
             });
     }
 
+    // Modalidades con instructor y fechas definidas
+    private readonly LIVE_MODALITIES: ('presencial' | 'online_sincrono')[] = ['presencial', 'online_sincrono'];
+
+    // MIS CURSOS EN VIVO
+    // Cursos presenciales o en línea en vivo asignados al empleado logueado, con resumen de sesiones
+    async findMyLiveCourses(companyId: number, user: ActiveUserDto) {
+        const idTenant = this.getTenantOrThrow(user);
+        const idEmpleado = await this.getEmployeeId(companyId, user, idTenant);
+
+        const participaciones = await this.prismaService.cursoParticipantes.findMany({
+            where: {
+                idEmpleado,
+                CursoSesiones: {
+                    idEmpresa: companyId,
+                    modalidad: { in: this.LIVE_MODALITIES },
+                    estatus: { not: 'cancelado' },
+                },
+            },
+            include: {
+                CursoSesiones: {
+                    include: {
+                        CatCursos: { select: { idTenant: true, Descripcion: true } },
+                        // ASUMIDO: nombre de la relación y de los campos del instructor interno
+                        Empleados: { select: { nombre: true, primerApellido: true, segundoApellido: true } },
+                        CursoFechasClase: {
+                            where: { estatus: { not: 'cancelada' } },
+                            orderBy: { fechaHoraInicio: 'asc' },
+                            select: {
+                                idFechaClase: true,
+                                fechaHoraInicio: true,
+                                fechaHoraFin: true,
+                                // Solo la asistencia de este empleado
+                                CursoAsistencias: { where: { idEmpleado }, select: { idAsistencia: true } },
+                            },
+                        },
+                    },
+                },
+            },
+            orderBy: { CursoSesiones: { fechaInicioPeriodo: 'desc' } },
+        });
+
+        const ahora = new Date();
+
+        return participaciones
+            .filter((p) => this.isSameTenant(p.CursoSesiones.CatCursos?.idTenant, idTenant))
+            .map((p) => {
+                const sesion = p.CursoSesiones;
+                const clases = sesion.CursoFechasClase;
+                // Próxima clase: la primera que aún no termina (incluye la que está en curso)
+                const proxima = clases.find((c) => c.fechaHoraFin >= ahora) ?? null;
+                const asistidas = clases.filter((c) => c.CursoAsistencias.length > 0).length;
+
+                const emp = sesion.Empleados;
+                const instructor =
+                    sesion.tipoInstructor === 'externo'
+                        ? sesion.nombreInstructorExterno
+                        : emp
+                            ? [emp.nombre, emp.primerApellido, emp.segundoApellido].filter(Boolean).join(' ')
+                            : null;
+
+                return {
+                    idSesion: sesion.idSesion,
+                    idParticipante: p.idParticipante,
+                    nombreCurso: sesion.CatCursos?.Descripcion || 'Sin Nombre',
+                    // El front espera 'presencial' | 'en_linea_vivo'
+                    modalidad: sesion.modalidad === 'presencial' ? 'presencial' : 'en_linea_vivo',
+                    instructor: instructor || null,
+                    totalSesiones: clases.length,
+                    sesionesAsistidas: asistidas,
+                    proximaSesion: proxima ? proxima.fechaHoraInicio : null,
+                    fechaInicio: sesion.fechaInicioPeriodo,
+                    fechaFin: sesion.fechaFinPeriodo,
+                    estatusAsignacion: p.estatusAsignacion,
+                };
+            });
+    }
+
     // TOMAR UN CURSO
     // Curso completo para el player. El quiz va SIN correctIndex ni explicación; las lecciones bloqueadas van sin contenido.
     async findMyCourse(companyId: number, sessionId: number, user: ActiveUserDto) {
@@ -353,6 +430,89 @@ export class CourseLearningService {
                     }),
                 })),
             },
+        };
+    }
+
+    // Detalle de un curso presencial o en línea en vivo del empleado logueado, con la asistencia por clase
+    async findMyLiveCourseById(companyId: number, sessionId: number, user: ActiveUserDto) {
+        const idTenant = this.getTenantOrThrow(user);
+        const idEmpleado = await this.getEmployeeId(companyId, user, idTenant);
+
+        const participacion = await this.prismaService.cursoParticipantes.findFirst({
+            where: {
+                idSesion: sessionId,
+                idEmpleado,
+                CursoSesiones: {
+                    idEmpresa: companyId,
+                    modalidad: { in: this.LIVE_MODALITIES },
+                    estatus: { not: 'cancelado' },
+                },
+            },
+            include: {
+                CursoSesiones: {
+                    include: {
+                        CatCursos: { select: { idTenant: true, Descripcion: true } },
+                        Empleados: { select: { nombre: true, primerApellido: true, segundoApellido: true } },
+                        CursoFechasClase: {
+                            orderBy: { fechaHoraInicio: 'asc' },
+                            include: {
+                                // Solo la asistencia de este empleado
+                                CursoAsistencias: { where: { idEmpleado }, select: { fechaHoraRegistro: true } },
+                            },
+                        },
+                    },
+                },
+            },
+        });
+
+        if (!participacion || !this.isSameTenant(participacion.CursoSesiones.CatCursos?.idTenant, idTenant)) {
+            throw new NotFoundException('El curso no está asignado a este empleado.');
+        }
+
+        const sesion = participacion.CursoSesiones;
+        const clases = sesion.CursoFechasClase.map((c) => ({
+            idFechaClase: c.idFechaClase,
+            tituloClase: c.tituloClase,
+            fechaHoraInicio: c.fechaHoraInicio,
+            fechaHoraFin: c.fechaHoraFin,
+            estatus: c.estatus,
+            asistio: c.CursoAsistencias.length > 0,
+            fechaHoraRegistro: c.CursoAsistencias[0]?.fechaHoraRegistro ?? null,
+        }));
+
+        // Las clases canceladas no cuentan para el porcentaje
+        const clasesValidas = clases.filter((c) => c.estatus !== 'cancelada');
+        const asistidas = clasesValidas.filter((c) => c.asistio).length;
+        const porcentajeAsistencia = clasesValidas.length ? Math.round((asistidas / clasesValidas.length) * 100) : 0;
+
+        const emp = sesion.Empleados;
+        const instructor =
+            sesion.tipoInstructor === 'externo'
+                ? sesion.nombreInstructorExterno
+                : emp
+                    ? [emp.nombre, emp.primerApellido, emp.segundoApellido].filter(Boolean).join(' ')
+                    : null;
+
+        return {
+            idSesion: sesion.idSesion,
+            idParticipante: participacion.idParticipante,
+            nombreCurso: sesion.CatCursos?.Descripcion || 'Sin Nombre',
+            modalidad: sesion.modalidad === 'presencial' ? 'presencial' : 'en_linea_vivo',
+            estatusSesion: sesion.estatus,
+            tipoInstructor: sesion.tipoInstructor,
+            instructor: instructor || null,
+            empresaInstructorExterno: sesion.empresaInstructorExterno,
+            ubicacionFisica: sesion.ubicacionFisica,
+            linkReunion: sesion.linkReunion,
+            fechaInicioPeriodo: sesion.fechaInicioPeriodo,
+            fechaFinPeriodo: sesion.fechaFinPeriodo,
+            porcentajeAsistenciaMinimo: this.toNumber(sesion.porcentajeAsistenciaMinimo),
+            totalSesiones: clasesValidas.length,
+            sesionesAsistidas: asistidas,
+            porcentajeAsistencia,
+            estatusAsignacion: participacion.estatusAsignacion,
+            calificacionFinal: this.toNumber(participacion.calificacionFinal),
+            clases,
         };
     }
 
@@ -568,7 +728,7 @@ export class CourseLearningService {
         };
     }
 
-    
+
     // SEGUIMIENTO DE ACTIVIDAD (PARA REPORTES)
     // El player avisa cuando abre una lección, cada 60 s mientras está visible (latido)
     // y cuánto del video lleva visto (video_progreso). El 90 % marca videoVisto.

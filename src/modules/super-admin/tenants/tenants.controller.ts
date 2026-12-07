@@ -53,7 +53,7 @@ export class TenantsController {
     return this.tenantsService.createModuleWithPermissions(tenantId, dto);
   }
 
-  // Obtener todos los tenants paginados
+  // Obtiene un tenant por su id
   @UseGuards(JwtAuthGuard, SuperAdminGuard)
   @Get(':id')
   @ApiOperation({ summary: 'Get one tenant' })
