@@ -47,60 +47,69 @@ export class InternalMovementsService {
     const limit = Math.min(100, Math.max(1, query.limit ?? 10));
     const search = query.search?.trim();
     const status = query.status;
+    const siteId = query.siteId;
+    const positionId = query.positionId;
+    const areaId = query.areaId;
+    const tipoMovimientoId = query.tipoMovimientoId;
 
-    const where: Prisma.MovimientosInternosWhereInput = {
-      idTenant: activeUser.idTenant,
-      idEmpresa: companyId,
-    };
+    const andConditions: Prisma.MovimientosInternosWhereInput[] = [
+      {
+        idTenant: activeUser.idTenant,
+        idEmpresa: companyId,
+      },
+    ];
 
     if (status) {
-      where.estatus = status;
+      andConditions.push({ estatus: status });
+    }
+
+    if (tipoMovimientoId) {
+      andConditions.push({ idTipoMovimiento: tipoMovimientoId });
+    }
+
+    // Filtros relacionados con el empleado: site, puesto y área (vía puesto)
+    const empleadoWhere: Prisma.EmpleadosWhereInput = {};
+    let tieneFiltroEmpleado = false;
+
+    if (siteId) {
+      empleadoWhere.idSite = siteId;
+      tieneFiltroEmpleado = true;
+    }
+
+    if (positionId) {
+      empleadoWhere.idPuesto = positionId;
+      tieneFiltroEmpleado = true;
+    }
+
+    if (areaId) {
+      empleadoWhere.CatPuestos = {
+        idArea: areaId,
+      };
+      tieneFiltroEmpleado = true;
+    }
+
+    if (tieneFiltroEmpleado) {
+      andConditions.push({
+        Empleados: empleadoWhere,
+      });
     }
 
     if (search) {
-      where.OR = [
-        {
-          motivo: {
-            contains: search,
-          },
-        },
-        {
-          CatTipoMovimiento: {
-            nombre: {
-              contains: search,
-            },
-          },
-        },
-        {
-          CatTipoMovimiento: {
-            codigo: {
-              contains: search,
-            },
-          },
-        },
-        {
-          Empleados: {
-            nombre: {
-              contains: search,
-            },
-          },
-        },
-        {
-          Empleados: {
-            primerApellido: {
-              contains: search,
-            },
-          },
-        },
-        {
-          Empleados: {
-            segundoApellido: {
-              contains: search,
-            },
-          },
-        },
-      ];
+      andConditions.push({
+        OR: [
+          { motivo: { contains: search } },
+          { CatTipoMovimiento: { nombre: { contains: search } } },
+          { CatTipoMovimiento: { codigo: { contains: search } } },
+          { Empleados: { nombre: { contains: search } } },
+          { Empleados: { primerApellido: { contains: search } } },
+          { Empleados: { segundoApellido: { contains: search } } },
+        ],
+      });
     }
+
+    const where: Prisma.MovimientosInternosWhereInput = {
+      AND: andConditions,
+    };
 
     const [total, movimientos] = await this.prisma.$transaction([
       this.prisma.movimientosInternos.count({
@@ -117,6 +126,8 @@ export class InternalMovementsService {
               primerApellido: true,
               segundoApellido: true,
               idJefeInmediato: true,
+              idSite: true,
+              idPuesto: true,
               CatPuestos: {
                 select: {
                   idPuesto: true,
@@ -447,31 +458,30 @@ export class InternalMovementsService {
     const employeeId = dto.employeeId;
     const TIPO_MOVIMIENTO_BAJA = 'Baja de Personal';
 
+    const archivosRecibidos = archivos ?? [];
     const metadata = dto.archivosMetadata ?? [];
     const documentosGenerados = Object.entries(
       dto.bajaDocumentosGenerados ?? {},
     );
 
-    if (!archivos?.length && documentosGenerados.length === 0) {
-      throw new BadRequestException(
-        'Debes adjuntar al menos un archivo o generar al menos un documento para solicitar la baja.',
-      );
-    }
+    const esCandidatoRecontratacion = Boolean(dto.esCandidatoRecontratacion);
+    const comentarioRecontratacion = dto.comentarioRecontratacion?.trim() || null;
 
-    if (metadata.length !== (archivos?.length ?? 0)) {
+    // Documentos opcionales: solo validamos consistencia si vienen archivos o metadata.
+    if (metadata.length !== archivosRecibidos.length) {
       throw new BadRequestException(
         'La metadata de los archivos no coincide con los documentos recibidos.',
       );
     }
 
-    // Validar índices únicos y correspondencia con los archivos.
+    // Validar índices únicos y correspondencia con los archivos recibidos.
     const indices = new Set<number>();
 
     for (const item of metadata) {
       if (
         !Number.isInteger(item.indice) ||
         item.indice < 0 ||
-        item.indice >= archivos.length ||
+        item.indice >= archivosRecibidos.length ||
         indices.has(item.indice)
       ) {
         throw new BadRequestException(
@@ -481,7 +491,7 @@ export class InternalMovementsService {
 
       indices.add(item.indice);
 
-      const archivo = archivos[item.indice];
+      const archivo = archivosRecibidos[item.indice];
 
       if (!archivo?.buffer) {
         throw new BadRequestException(
@@ -535,7 +545,6 @@ export class InternalMovementsService {
       );
     }
 
-    // Se usa para limpiar archivos físicos si falla el registro en BD.
     const rutasArchivosGuardados: string[] = [];
 
     let movimiento: { idMovimiento: number };
@@ -567,7 +576,6 @@ export class InternalMovementsService {
           },
         });
 
-        // La baja conserva los datos laborales actuales como referencia.
         const nuevaSolicitud = await tx.movimientosInternos.create({
           data: {
             idTenant: activeUser.idTenant,
@@ -605,25 +613,23 @@ export class InternalMovementsService {
           },
         });
 
-        // Detalles dinámicos de la baja: fechas, causal, tipo de contrato, etc.
         await tx.detalleBajasPersonal.create({
           data: {
             idMovimiento: nuevaSolicitud.idMovimiento,
             datosBaja: (dto.bajaDatos ?? {}) as any,
+            esCandidatoRecontratacion,
+            comentarioRecontratacion,
           },
         });
 
-        // Guardar archivos físicos y registrar sus rutas.
-        // El índice de metadata identifica el archivo recibido por Multer.
         for (const item of metadata) {
-          const archivo = archivos[item.indice];
+          const archivo = archivosRecibidos[item.indice];
 
           const archivoGuardado = await this.mediaPathService.saveFile(
             archivo,
             {
               idTenant: activeUser.idTenant,
-              subfolder:
-                `solicitudes/movimientos-internos/bajas/${nuevaSolicitud.idMovimiento}`,
+              subfolder: `solicitudes/movimientos-internos/bajas/${nuevaSolicitud.idMovimiento}`,
             },
           );
 
@@ -646,15 +652,16 @@ export class InternalMovementsService {
           });
         }
 
-        // Registrar referencias a documentos generados.
         for (const [campo, documento] of documentosGenerados) {
           if (documento.employeeId !== employeeId) {
-            throw new BadRequestException(`El documento generado asociado al campo "${campo}" pertenece a otro empleado.`);
+            throw new BadRequestException(
+              `El documento generado asociado al campo "${campo}" pertenece a otro empleado.`,
+            );
           }
 
-          const documentGenerated = await this.prisma.documentosGenerados.findFirst({
-            where: { id: documento.id }
-          })
+          const documentGenerated = await tx.documentosGenerados.findFirst({
+            where: { id: documento.id },
+          });
 
           if (documentGenerated) {
             await tx.archivosSolicitudes.create({
@@ -666,7 +673,7 @@ export class InternalMovementsService {
                 idSolicitud: nuevaSolicitud.idMovimiento,
                 nombreOriginal: `Documento generado - ${campo}`,
                 nombreAlmacenado: `documento-generado-${documento.id}`,
-                rutaRelativa: "",
+                rutaRelativa: '',
                 idDocumentoGenerado: documento.id,
                 mimeType: 'application/pdf',
                 tamanoBytes: BigInt(0),
@@ -693,7 +700,6 @@ export class InternalMovementsService {
         return nuevaSolicitud;
       });
     } catch (error) {
-      // La BD revierte la transacción, pero los archivos físicos no.
       await Promise.allSettled(
         rutasArchivosGuardados.map((ruta) =>
           this.mediaPathService.deleteFile(ruta),
@@ -703,7 +709,6 @@ export class InternalMovementsService {
       throw error;
     }
 
-    // Ejecutar el motor existente de aprobación.
     const resultadoAprobacion =
       await this.approvalsService.aprobarAutomaticamenteSinFlujoAprobacion(
         activeUser.idTenant,
@@ -713,9 +718,10 @@ export class InternalMovementsService {
         'MOVIMIENTO_INTERNO',
       );
 
-    const aprobadaAutomaticamente = resultadoAprobacion === 'Solicitud aprobada automaticamente por falta de flujo de aprobación.';
+    const aprobadaAutomaticamente =
+      resultadoAprobacion ===
+      'Solicitud aprobada automaticamente por falta de flujo de aprobación.';
 
-    // Solo aplicar si el motor confirmó la aprobación automática.
     if (aprobadaAutomaticamente) {
       await this.aplicarMovimientoAEmpleado(movimiento.idMovimiento, activeUser);
     }
@@ -725,7 +731,11 @@ export class InternalMovementsService {
         where: { idMovimiento: movimiento.idMovimiento },
         select: { estatus: true, idEmpleado: true },
       });
-      if (vigente?.estatus && vigente.estatus !== 'PENDIENTE' && activeUser.idTenant) {
+      if (
+        vigente?.estatus &&
+        vigente.estatus !== 'PENDIENTE' &&
+        activeUser.idTenant
+      ) {
         emitirHecho(this.eventos, COMMS_EVENTO_ESTATUS, {
           origen: 'MOVIMIENTO_INTERNO',
           idTenant: activeUser.idTenant,
@@ -1354,9 +1364,8 @@ export class InternalMovementsService {
     activeUser: ActiveUserDto,
     companyId: number,
     request: any,
-    soloPendientes: boolean = false
+    soloPendientes: boolean = false,
   ) {
-
     if (request.origenModulo !== 'MOVIMIENTO_INTERNO') {
       throw new BadRequestException('El módulo de la solicitud no es válido.');
     }
@@ -1394,6 +1403,8 @@ export class InternalMovementsService {
             idDetalleBaja: true,
             idMovimiento: true,
             datosBaja: true,
+            esCandidatoRecontratacion: true,
+            comentarioRecontratacion: true,
             fechaRegistro: true,
           },
         },
@@ -1401,12 +1412,54 @@ export class InternalMovementsService {
     });
 
     if (!movimiento) {
-      throw new NotFoundException('El movimiento interno no existe o no tienes permiso para consultarlo.');
+      throw new NotFoundException(
+        'El movimiento interno no existe o no tienes permiso para consultarlo.',
+      );
     }
 
     if (soloPendientes && movimiento.estatus !== 'PENDIENTE') {
-      throw new BadRequestException('Este movimiento interno ya no se encuentra pendiente de aprobación.');
+      throw new BadRequestException(
+        'Este movimiento interno ya no se encuentra pendiente de aprobación.',
+      );
     }
+
+    // Consultar información completa de los Sites (anterior y nuevo)
+    const siteIds = Array.from(
+      new Set(
+        [
+          movimiento.idSiteAnterior,
+          movimiento.idSiteNuevo,
+          movimiento.Empleados?.idSite,
+        ].filter((id): id is number => typeof id === 'number' && id > 0),
+      ),
+    );
+
+    const sites = siteIds.length
+      ? await this.prisma.catSites.findMany({
+        where: {
+          idSite: { in: siteIds },
+        },
+      })
+      : [];
+
+    const sitesMap = new Map<number, any>(
+      sites.map((s: any) => [s.idSite, s]),
+    );
+
+    const siteAnterior =
+      movimiento.idSiteAnterior != null
+        ? this.formatearSite(sitesMap.get(movimiento.idSiteAnterior))
+        : null;
+
+    const siteNuevo =
+      movimiento.idSiteNuevo != null
+        ? this.formatearSite(sitesMap.get(movimiento.idSiteNuevo))
+        : null;
+
+    const siteActualEmpleado =
+      movimiento.Empleados?.idSite != null
+        ? this.formatearSite(sitesMap.get(movimiento.Empleados.idSite))
+        : null;
 
     const archivos = await this.prisma.archivosSolicitudes.findMany({
       where: {
@@ -1439,8 +1492,6 @@ export class InternalMovementsService {
       archivos.map(async (archivo) => {
         let rutaRelativa = archivo.rutaRelativa;
 
-        // Si no tiene ruta física, pero tiene un documento generado,
-        // recuperamos la ruta actual desde DocumentosGenerados.
         if (!rutaRelativa && archivo.idDocumentoGenerado) {
           const documentoGenerado =
             await this.prisma.documentosGenerados.findFirst({
@@ -1463,16 +1514,31 @@ export class InternalMovementsService {
     );
 
     const empleado = movimiento.Empleados;
-    const nombreCompleto = [empleado?.nombre, empleado?.primerApellido, empleado?.segundoApellido].filter(Boolean).join(' ');
-    const solicitante = movimiento.Empleados_MovimientosInternos_solicitadoPorIdEmpleadoToEmpleados;
-    const solicitanteNombreCompleto = [solicitante?.nombre, solicitante?.primerApellido, solicitante?.segundoApellido].filter(Boolean).join(' ');
+    const nombreCompleto = [
+      empleado?.nombre,
+      empleado?.primerApellido,
+      empleado?.segundoApellido,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const solicitante =
+      movimiento.Empleados_MovimientosInternos_solicitadoPorIdEmpleadoToEmpleados;
+    const solicitanteNombreCompleto = [
+      solicitante?.nombre,
+      solicitante?.primerApellido,
+      solicitante?.segundoApellido,
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     const flujo = await this.construirFlujoMovimientoInterno(
       activeUser,
       companyId,
       movimiento,
-      request
+      request,
     );
+
+    const detalleBajaRaw = movimiento.DetalleBajasPersonal;
 
     return {
       solicitud: {
@@ -1480,7 +1546,10 @@ export class InternalMovementsService {
         tipo: 'MOVIMIENTO_INTERNO',
         idEmpleado: empleado?.idEmpleado ?? movimiento.idEmpleado,
         empleadoNombreCompleto: nombreCompleto || 'Sin empleado',
-        empleadoIniciales: obtenerIniciales(empleado?.nombre ?? '', empleado?.primerApellido ?? ''),
+        empleadoIniciales: obtenerIniciales(
+          empleado?.nombre ?? '',
+          empleado?.primerApellido ?? '',
+        ),
         tipoMovimientoNombre: movimiento.CatTipoMovimiento?.nombre ?? 'Movimiento interno',
         codigoTipoSolicitud: movimiento.CatTipoMovimiento?.codigo ?? 'MOVIMIENTO_INTERNO',
         estatus: movimiento.estatus,
@@ -1490,12 +1559,15 @@ export class InternalMovementsService {
         motivoRechazo: movimiento.motivoRechazo ?? null,
         solicitadoPorIdEmpleado: movimiento.solicitadoPorIdEmpleado,
         solicitanteNombreCompleto: solicitanteNombreCompleto || null,
-        solicitante: solicitante ? {
-          idEmpleado: solicitante.idEmpleado,
-          nombre: solicitante.nombre,
-          primerApellido: solicitante.primerApellido,
-          segundoApellido: solicitante.segundoApellido,
-        } : null,
+        solicitante: solicitante
+          ? {
+            idEmpleado: solicitante.idEmpleado,
+            nombre: solicitante.nombre,
+            primerApellido: solicitante.primerApellido,
+            segundoApellido: solicitante.segundoApellido,
+          }
+          : null,
+        siteActual: siteActualEmpleado,
         movimientoInterno: {
           idMovimiento: movimiento.idMovimiento,
           idTipoMovimiento: movimiento.idTipoMovimiento,
@@ -1510,6 +1582,8 @@ export class InternalMovementsService {
           idEmpresaNueva: movimiento.idEmpresaNueva,
           idSiteAnterior: movimiento.idSiteAnterior,
           idSiteNuevo: movimiento.idSiteNuevo,
+          siteAnterior,
+          siteNuevo,
           salarioBrutoAnterior: movimiento.salarioBrutoAnterior,
           salarioBrutoNuevo: movimiento.salarioBrutoNuevo,
           salarioNetoAnterior: movimiento.salarioNetoAnterior,
@@ -1518,14 +1592,18 @@ export class InternalMovementsService {
           idPeriodicidadPago: movimiento.idPeriodicidadPago,
           motivo: movimiento.motivo,
           causaBaja: movimiento.causaBaja,
+          esCandidatoRecontratacion: detalleBajaRaw?.esCandidatoRecontratacion ?? null,
+          comentarioRecontratacion: detalleBajaRaw?.comentarioRecontratacion ?? null,
           solicitadoPorIdEmpleado: movimiento.solicitadoPorIdEmpleado,
           solicitanteNombreCompleto: solicitanteNombreCompleto || null,
-          detalleBaja: movimiento.DetalleBajasPersonal
+          detalleBaja: detalleBajaRaw
             ? {
-              idDetalleBaja: movimiento.DetalleBajasPersonal.idDetalleBaja,
-              idMovimiento: movimiento.DetalleBajasPersonal.idMovimiento,
-              datosBaja: movimiento.DetalleBajasPersonal.datosBaja,
-              fechaRegistro: movimiento.DetalleBajasPersonal.fechaRegistro,
+              idDetalleBaja: detalleBajaRaw.idDetalleBaja,
+              idMovimiento: detalleBajaRaw.idMovimiento,
+              datosBaja: detalleBajaRaw.datosBaja,
+              esCandidatoRecontratacion: detalleBajaRaw.esCandidatoRecontratacion ?? null,
+              comentarioRecontratacion: detalleBajaRaw.comentarioRecontratacion ?? null,
+              fechaRegistro: detalleBajaRaw.fechaRegistro,
             }
             : null,
           archivos: archivosConRuta.map((archivo) => ({
@@ -1545,6 +1623,52 @@ export class InternalMovementsService {
       },
 
       flujo,
+    };
+  }
+
+  private formatearSite(site: any | null | undefined) {
+    if (!site) return null;
+
+    const lineaCalle = [
+      site.Calle,
+      site.NoExterior ? `#${site.NoExterior}` : null,
+      site.NoInterior ? `Int. ${site.NoInterior}` : null,
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const lineaUbicacion = [
+      site.Colonia ? `Col. ${site.Colonia}` : null,
+      site.MunicipioDelegacion,
+      site.Estado,
+      site.CodigoPostal ? `C.P. ${site.CodigoPostal}` : null,
+      site.Pais,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    const direccionCompleta =
+      [lineaCalle, lineaUbicacion].filter(Boolean).join(', ') || null;
+
+    return {
+      idSite: site.idSite,
+      nombre: site.Descripcion ?? null,
+      descripcion: site.Descripcion ?? null,
+      esPrincipal: Boolean(site.EsPrincipal),
+      calle: site.Calle ?? null,
+      noExterior: site.NoExterior ?? null,
+      noInterior: site.NoInterior ?? null,
+      colonia: site.Colonia ?? null,
+      municipioDelegacion: site.MunicipioDelegacion ?? null,
+      estado: site.Estado ?? null,
+      codigoPostal: site.CodigoPostal ?? null,
+      pais: site.Pais ?? null,
+      latitud: site.Latitud != null ? Number(site.Latitud) : null,
+      longitud: site.Longitud != null ? Number(site.Longitud) : null,
+      zonaFronteriza: Boolean(site.ZonaFronteriza),
+      tipoAsistencia: site.TipoAsistencia ?? null,
+      zonaHoraria: site.zonaHoraria ?? null,
+      direccionCompleta,
     };
   }
 
