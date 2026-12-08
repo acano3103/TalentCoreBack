@@ -10,6 +10,7 @@ import { VencimientosDashboardService } from './due-dates-dashboard/vencimientos
 import { VencimientosDashboardController } from './due-dates-dashboard/vencimientos-dashboard.controller';
 import { MediaPathModule } from 'src/common/services/media-path.module';
 import { EmployeesModule } from '../employees/employees.module';
+import { DigitalFilesConfigService } from '../config/digital-files-config/digital-files-config.service';
 @Module({
   imports: [
     JwtModule.registerAsync({
@@ -23,7 +24,13 @@ import { EmployeesModule } from '../employees/employees.module';
     EmployeesModule
   ],
   controllers: [VencimientosDashboardController, DigitalFilesController, RequiredDocumentsController],
-  providers: [DigitalFilesService, NubariumService, RequiredDocumentsService, VencimientosDashboardService],
+  providers: [
+    DigitalFilesService,
+    NubariumService,
+    RequiredDocumentsService,
+    VencimientosDashboardService,
+    DigitalFilesConfigService
+  ],
   exports: [NubariumService]
 })
 export class DigitalFilesModule { }

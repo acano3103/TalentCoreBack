@@ -59,6 +59,7 @@ import { PersonnelDashboardModule } from './modules/dashboards/personnel-dashboa
 import { DigitalFileDashboardModule } from './modules/dashboards/digital-files-dashboard/digital-files-dashboard.module';
 import { RecruitmentDashboardModule } from './modules/dashboards/recluitment-dashboard/recluitment-dashboard.module';
 import { RecruitmwntConfigModule } from './modules/config/recruitment-config/recruitment-config.module';
+import { DigitalFilesConfigModule } from './modules/config/digital-files-config/digital-files-config.module';
 
 // Determina dinámicamente la ruta correcta de public
 const publicDistPath = join(process.cwd(), 'dist', 'public');
@@ -151,6 +152,7 @@ const staticPublicPath = existsSync(publicDistPath)
     DigitalFileDashboardModule,
     RecruitmentDashboardModule,
     RecruitmwntConfigModule,
+    DigitalFilesConfigModule,
   ],
   controllers: [],
   providers: [GeofencesService],

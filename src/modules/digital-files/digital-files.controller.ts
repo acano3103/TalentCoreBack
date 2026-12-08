@@ -10,6 +10,7 @@ import { UpdateExpedienteStatusDto } from './dto/update-status.dto';
 import { UpdateDocumentStatusDto } from './dto/update-document-status.dto';
 import { Res } from '@nestjs/common';
 import { Response } from 'express';
+import { ProcessReEntryDto } from './dto/process-re-entry.dto';
 
 @ApiTags('Digital Files')
 @ApiBearerAuth()
@@ -86,16 +87,30 @@ export class DigitalFilesController {
 
   // Endpoint publico para que el candidato pueda subir sus documentos
   @Get(':token/public')
-  @ApiOperation({
-    summary: 'Initialize expediente',
-    description: 'Initialize expediente for a candidate',
-  })
+  @ApiOperation({ summary: 'Initialize expediente', description: 'Initialize expediente for a candidate' })
   @ApiOkResponse({ description: 'Expediente initialized successfully', type: ExpedienteResponseDto })
   @ApiResponse({ status: 401, description: 'Unauthorized. Invalid credentials.' })
   @ApiResponse({ status: 403, description: 'Employee does not belong to this company' })
   @ApiResponse({ status: 404, description: 'Employee not found' })
   initExpediente(@Param('token') token: string) {
     return this.digitalFilesService.initExpediente(token);
+  }
+
+  // Endpoint para validar elegibilidad de reingreso de un empleado inactivo
+  @UseGuards(JwtAuthGuard)
+  @Get(':employeeId/re-entry-eligibility')
+  @ApiOperation({ summary: 'Validate employee re-entry eligibility', description: 'Checks if an inactive employee is eligible for re-entry based on termination history and digital files configuration.' })
+  @ApiParam({ name: 'companyId', type: Number })
+  @ApiParam({ name: 'employeeId', type: Number })
+  @ApiResponse({ status: 200, description: 'Eligibility evaluated successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized. Invalid credentials.' })
+  @ApiResponse({ status: 404, description: 'Employee not found' })
+  validateReEntryEligibility(
+    @Param('companyId', ParseIntPipe) companyId: number,
+    @Param('employeeId', ParseIntPipe) employeeId: number,
+    @GetActiveUser() activeUser: ActiveUserDto,
+  ) {
+    return this.digitalFilesService.validateReEntryEligibility(companyId, employeeId, activeUser);
   }
 
   // GET — Descarga la plantilla Excel para actualización masiva.
@@ -120,10 +135,7 @@ export class DigitalFilesController {
 
   // Endpoint publico para obtener los documentos de un empleado
   @Get('documents/:employeeId/public')
-  @ApiOperation({
-    summary: 'Get employee documents',
-    description: 'Get the documents of an employee',
-  })
+  @ApiOperation({ summary: 'Get employee documents', description: 'Get the documents of an employee' })
   @ApiOkResponse({ description: 'Documents obtained successfully', type: [DocumentoRequeridoDto] })
   @ApiResponse({ status: 401, description: 'Unauthorized. Invalid credentials.' })
   @ApiResponse({ status: 404, description: 'Employee not found' })
@@ -150,10 +162,7 @@ export class DigitalFilesController {
   @Post('employee')
   @UseInterceptors(AnyFilesInterceptor())
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({
-    summary: 'Registra un nuevo empleado y sube sus documentos en una sola petición',
-    description: 'Recibe multipart/form-data y delega todo el procesamiento, parseo y validaciones al servicio.'
-  })
+  @ApiOperation({ summary: 'Registra un nuevo empleado y sube sus documentos en una sola petición', description: 'Recibe multipart/form-data y delega todo el procesamiento, parseo y validaciones al servicio.' })
   @ApiParam({ name: 'companyId', type: Number })
   @ApiBody({
     schema: {
@@ -257,6 +266,25 @@ export class DigitalFilesController {
     @UploadedFiles() files: Array<Express.Multer.File>,
   ) {
     return await this.digitalFilesService.insertEmployeeWithFilesPublic(token, empleadoJsonRaw, documentoMapRaw, idCampania, files);
+  }
+
+  // Endpoint para procesar el reingreso de un empleado inactivo
+  @UseGuards(JwtAuthGuard)
+  @Post(':employeeId/re-entry')
+  @ApiOperation({ summary: 'Process employee re-entry', description: 'Reactivates an inactive employee (activo = true) and updates fechaIngreso after validating re-entry rules.' })
+  @ApiParam({ name: 'companyId', type: Number })
+  @ApiParam({ name: 'employeeId', type: Number })
+  @ApiResponse({ status: 201, description: 'Employee re-entered successfully' })
+  @ApiResponse({ status: 400, description: 'Employee not eligible for re-entry or invalid date' })
+  @ApiResponse({ status: 401, description: 'Unauthorized. Invalid credentials.' })
+  @ApiResponse({ status: 404, description: 'Employee not found' })
+  processReEntry(
+    @Param('companyId', ParseIntPipe) companyId: number,
+    @Param('employeeId', ParseIntPipe) employeeId: number,
+    @Body() dto: ProcessReEntryDto,
+    @GetActiveUser() activeUser: ActiveUserDto,
+  ) {
+    return this.digitalFilesService.processReEntry(companyId, employeeId, dto, activeUser);
   }
 
   // Endpoint para dar de alta un nuevo expediente/empleado directo y enviarle el link de documentación
