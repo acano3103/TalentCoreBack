@@ -23,7 +23,8 @@ export type CatalogKey =
   | 'modulos-flujo'
   | 'tipos-puestos'
   | 'puestos'
-  | 'movimientos-internos';
+  | 'movimientos-internos'
+  | 'incidencias';
 
 @Injectable()
 export class CatalogsService {
@@ -243,6 +244,15 @@ export class CatalogsService {
           where: {
             CatModuloFlujo: {
               codigo: 'MOVIMIENTOS'
+            }
+          }
+        })
+
+      case 'incidencias':
+        return this.prisma.catTipoMovimiento.findMany({
+          where: {
+            CatModuloFlujo: {
+              codigo: 'INCIDENCIAS'
             }
           }
         })
