@@ -24,59 +24,83 @@ export class IncidentsService {
         const page = Math.max(1, query.page ?? 1);
         const limit = Math.min(100, Math.max(1, query.limit ?? 10));
         const search = query.search?.trim();
-        const { status } = query;
+        const { status, siteId, positionId, areaId, tipoMovimientoId } = query;
 
-        const where: Prisma.SolicitudesIncidenciasWhereInput = {
-            idTenant: activeUser.idTenant,
-            idEmpresa: companyId,
-        };
+        const andConditions: Prisma.SolicitudesIncidenciasWhereInput[] = [
+            {
+                idTenant: activeUser.idTenant,
+                idEmpresa: companyId,
+            },
+        ];
 
         // Filtro opcional por estatus.
         if (status) {
-            where.estatus = status;
+            andConditions.push({ estatus: status });
+        }
+
+        // Filtro opcional por tipo de incidencia.
+        if (tipoMovimientoId) {
+            andConditions.push({ idTipoMovimiento: tipoMovimientoId });
+        }
+
+        // Filtros relacionados con el empleado: site, puesto y área (vía puesto).
+        const empleadoWhere: Prisma.EmpleadosWhereInput = {};
+        let tieneFiltroEmpleado = false;
+
+        if (siteId) {
+            empleadoWhere.idSite = siteId;
+            tieneFiltroEmpleado = true;
+        }
+
+        if (positionId) {
+            empleadoWhere.idPuesto = positionId;
+            tieneFiltroEmpleado = true;
+        }
+
+        if (areaId) {
+            empleadoWhere.CatPuestos = {
+                idArea: areaId,
+            };
+            tieneFiltroEmpleado = true;
+        }
+
+        if (tieneFiltroEmpleado) {
+            andConditions.push({
+                Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados: {
+                    is: empleadoWhere,
+                },
+            });
         }
 
         // Búsqueda por datos de la solicitud y del empleado.
         if (search) {
-            where.OR = [
-                { comentarios: { contains: search } },
-                {
-                    CatTipoMovimiento: {
-                        is: {
-                            nombre: { contains: search },
+            andConditions.push({
+                OR: [
+                    { comentarios: { contains: search } },
+                    { CatTipoMovimiento: { is: { nombre: { contains: search } } } },
+                    { CatTipoMovimiento: { is: { codigo: { contains: search } } } },
+                    {
+                        Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados: {
+                            is: { nombre: { contains: search } },
                         },
                     },
-                },
-                {
-                    CatTipoMovimiento: {
-                        is: {
-                            codigo: { contains: search },
+                    {
+                        Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados: {
+                            is: { primerApellido: { contains: search } },
                         },
                     },
-                },
-                {
-                    Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados: {
-                        is: {
-                            nombre: { contains: search },
+                    {
+                        Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados: {
+                            is: { segundoApellido: { contains: search } },
                         },
                     },
-                },
-                {
-                    Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados: {
-                        is: {
-                            primerApellido: { contains: search },
-                        },
-                    },
-                },
-                {
-                    Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados: {
-                        is: {
-                            segundoApellido: { contains: search },
-                        },
-                    },
-                },
-            ];
+                ],
+            });
         }
+
+        const where: Prisma.SolicitudesIncidenciasWhereInput = {
+            AND: andConditions,
+        };
 
         // Total de solicitudes que cumplen los filtros, sin paginar.
         const [total, solicitudes] = await this.prisma.$transaction([
@@ -94,6 +118,8 @@ export class IncidentsService {
                             primerApellido: true,
                             segundoApellido: true,
                             idJefeInmediato: true,
+                            idSite: true,
+                            idPuesto: true,
                             CatPuestos: {
                                 select: {
                                     idPuesto: true,
@@ -114,8 +140,7 @@ export class IncidentsService {
         ]);
 
         const requests = solicitudes.map((inc) => {
-            const empleado =
-                inc.Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados;
+            const empleado = inc.Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados;
 
             const nombreCompleto = [
                 empleado?.nombre,
@@ -128,28 +153,20 @@ export class IncidentsService {
             return {
                 idOrigen: inc.idSolicitud,
                 origenModulo: ModuloOrigenEnum.INCIDENCIA,
-
                 idEmpleado: empleado?.idEmpleado ?? inc.idEmpleado,
                 empleadoNombreCompleto: nombreCompleto || 'Sin empleado',
                 empleadoIniciales: obtenerIniciales(
                     empleado?.nombre ?? '',
                     empleado?.primerApellido ?? '',
                 ),
-
                 comentarioOMotivo: inc.comentarios ?? null,
-
                 idTipoMovimiento: inc.idTipoMovimiento,
-                tipoMovimientoNombre:
-                    inc.CatTipoMovimiento?.nombre ?? 'Incidencia',
-                codigoTipoSolicitud:
-                    inc.CatTipoMovimiento?.codigo ?? 'INCIDENCIA',
-
+                tipoMovimientoNombre: inc.CatTipoMovimiento?.nombre ?? 'Incidencia',
+                codigoTipoSolicitud: inc.CatTipoMovimiento?.codigo ?? 'INCIDENCIA',
                 // Estado real de la solicitud.
                 estatusCodigo: inc.estatus,
                 estatusNombre: inc.estatus,
-
                 fechaSolicitud: inc.fechaRegistro,
-
                 // Datos originales útiles para el detalle administrativo.
                 solicitud: inc,
             };
@@ -167,7 +184,6 @@ export class IncidentsService {
             },
         };
     }
-
 
     async findAllRequested(
         activeUser: ActiveUserDto,
@@ -385,9 +401,7 @@ export class IncidentsService {
         query: GetIncidentRequestDetailDto,
     ) {
         if (query.origenModulo !== 'INCIDENCIA') {
-            throw new BadRequestException(
-                'El módulo de la solicitud no es válido.',
-            );
+            throw new BadRequestException('El módulo de la solicitud no es válido.');
         }
 
         const incidencia =
@@ -411,9 +425,7 @@ export class IncidentsService {
             });
 
         if (!incidencia) {
-            throw new NotFoundException(
-                'La solicitud no existe.',
-            );
+            throw new NotFoundException('La solicitud no existe.');
         }
 
         const empleado = incidencia.Empleados_SolicitudesIncidencias_idEmpleadoToEmpleados;
@@ -847,40 +859,37 @@ export class IncidentsService {
         const esIncapacidad = codigo === 'INCAPACIDAD_MEDICA';
 
         if (!esVacaciones && !esPermiso && !esIncapacidad) {
-            throw new BadRequestException(
-                'El detalle de este tipo de incidencia todavía no está implementado.',
-            );
+            throw new BadRequestException('El detalle de este tipo de incidencia todavía no está implementado.');
         }
 
         // 1. Consultar la solicitud principal.
-        const solicitud =
-            await this.prisma.solicitudesIncidencias.findFirst({
-                where: {
-                    idSolicitud: request.idOrigen,
-                    idTenant: activeUser.idTenant,
-                    idEmpresa: companyId,
-                    idTipoMovimiento: request.idTipoMovimiento,
-                },
-                select: {
-                    idSolicitud: true,
-                    idTenant: true,
-                    idEmpresa: true,
-                    idEmpleado: true,
-                    solicitadoPorIdEmpleado: true,
-                    idTipoMovimiento: true,
-                    fechaInicio: true,
-                    fechaFin: true,
-                    totalDiasLaborales: true,
-                    estatus: true,
-                    pasoActual: true,
-                    idAprobador: true,
-                    fechaRespuesta: true,
-                    motivoRechazo: true,
-                    comentarios: true,
-                    esForzada: true,
-                    fechaRegistro: true,
-                },
-            });
+        const solicitud = await this.prisma.solicitudesIncidencias.findFirst({
+            where: {
+                idSolicitud: request.idOrigen,
+                idTenant: activeUser.idTenant,
+                idEmpresa: companyId,
+                idTipoMovimiento: request.idTipoMovimiento,
+            },
+            select: {
+                idSolicitud: true,
+                idTenant: true,
+                idEmpresa: true,
+                idEmpleado: true,
+                solicitadoPorIdEmpleado: true,
+                idTipoMovimiento: true,
+                fechaInicio: true,
+                fechaFin: true,
+                totalDiasLaborales: true,
+                estatus: true,
+                pasoActual: true,
+                idAprobador: true,
+                fechaRespuesta: true,
+                motivoRechazo: true,
+                comentarios: true,
+                esForzada: true,
+                fechaRegistro: true,
+            },
+        });
 
         if (!solicitud) {
             throw new NotFoundException(
@@ -894,6 +903,31 @@ export class IncidentsService {
                 'Esta solicitud ya no se encuentra pendiente de aprobación.',
             );
         }
+
+        // 1.1 Consultar el site actual del empleado (Empleados.idSite -> CatSites.idSite).
+        const idEmpleadoConsulta = request.idEmpleado ?? solicitud.idEmpleado;
+
+        const empleadoConSite = idEmpleadoConsulta
+            ? await this.prisma.empleados.findFirst({
+                where: {
+                    idEmpleado: idEmpleadoConsulta,
+                    idTenant: activeUser.idTenant,
+                },
+                select: {
+                    idSite: true,
+                },
+            })
+            : null;
+
+        const siteRecord = empleadoConSite?.idSite
+            ? await this.prisma.catSites.findFirst({
+                where: {
+                    idSite: empleadoConSite.idSite,
+                },
+            })
+            : null;
+
+        const siteActual = this.formatearSite(siteRecord);
 
         // 2. Consultar el detalle específico.
         const tipoDetalle = esVacaciones
@@ -926,13 +960,13 @@ export class IncidentsService {
                 codigoTipoSolicitud: request.codigoTipoSolicitud,
                 empleadoNombreCompleto: request.empleadoNombreCompleto,
                 empleadoIniciales: request.empleadoIniciales,
+                idSite: empleadoConSite?.idSite ?? null,
+                siteActual,
                 ...detalle,
             },
             flujo,
         };
     }
-
-
 
     private async obtenerDetalleComplementarioIncidencia(
         idSolicitud: number,
@@ -1346,6 +1380,52 @@ export class IncidentsService {
             pasos,
             tieneFlujoConfigurado: flujoConfigurado.length > 0,
             aprobacionAutomatica: flujoConfigurado.length === 0,
+        };
+    }
+
+    private formatearSite(site: any | null | undefined) {
+        if (!site) return null;
+
+        const lineaCalle = [
+            site.Calle,
+            site.NoExterior ? `#${site.NoExterior}` : null,
+            site.NoInterior ? `Int. ${site.NoInterior}` : null,
+        ]
+            .filter(Boolean)
+            .join(' ');
+
+        const lineaUbicacion = [
+            site.Colonia ? `Col. ${site.Colonia}` : null,
+            site.MunicipioDelegacion,
+            site.Estado,
+            site.CodigoPostal ? `C.P. ${site.CodigoPostal}` : null,
+            site.Pais,
+        ]
+            .filter(Boolean)
+            .join(', ');
+
+        const direccionCompleta =
+            [lineaCalle, lineaUbicacion].filter(Boolean).join(', ') || null;
+
+        return {
+            idSite: site.idSite,
+            nombre: site.Descripcion ?? null,
+            descripcion: site.Descripcion ?? null,
+            esPrincipal: Boolean(site.EsPrincipal),
+            calle: site.Calle ?? null,
+            noExterior: site.NoExterior ?? null,
+            noInterior: site.NoInterior ?? null,
+            colonia: site.Colonia ?? null,
+            municipioDelegacion: site.MunicipioDelegacion ?? null,
+            estado: site.Estado ?? null,
+            codigoPostal: site.CodigoPostal ?? null,
+            pais: site.Pais ?? null,
+            latitud: site.Latitud != null ? Number(site.Latitud) : null,
+            longitud: site.Longitud != null ? Number(site.Longitud) : null,
+            zonaFronteriza: Boolean(site.ZonaFronteriza),
+            tipoAsistencia: site.TipoAsistencia ?? null,
+            zonaHoraria: site.zonaHoraria ?? null,
+            direccionCompleta,
         };
     }
 

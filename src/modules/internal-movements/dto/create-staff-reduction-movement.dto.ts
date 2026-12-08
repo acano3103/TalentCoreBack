@@ -9,6 +9,7 @@ import {
     IsString,
     Min,
     ValidateNested,
+    IsBoolean
 } from 'class-validator';
 import { BadRequestException } from '@nestjs/common';
 
@@ -24,6 +25,21 @@ function parseJsonField(value: unknown): unknown {
             'Uno de los campos JSON de la solicitud tiene un formato inválido.',
         );
     }
+}
+
+function parseBooleanField(value: unknown): boolean {
+    if (value === true || value === 1) return true;
+    if (value === false || value === 0 || value === undefined || value === null) {
+        return false;
+    }
+
+    if (typeof value === 'string') {
+        const limpio = value.trim().toLowerCase();
+        if (limpio === '1' || limpio === 'true') return true;
+        if (limpio === '0' || limpio === 'false' || limpio === '') return false;
+    }
+
+    return false;
 }
 
 export class StaffReductionFileMetadataDto {
@@ -79,6 +95,23 @@ export class CreateStaffReductionMovementDto {
     @IsString()
     @IsNotEmpty()
     motivo!: string;
+
+    @IsOptional()
+    @Transform(({ value, obj }) => {
+        const raw =
+            obj &&
+                Object.prototype.hasOwnProperty.call(obj, 'esCandidatoRecontratacion')
+                ? obj.esCandidatoRecontratacion
+                : value;
+        return parseBooleanField(raw);
+    })
+    @IsBoolean()
+    esCandidatoRecontratacion?: boolean;
+
+    @IsOptional()
+    @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+    @IsString()
+    comentarioRecontratacion?: string;
 
     @Transform(({ value }) => parseJsonField(value))
     @IsObject()

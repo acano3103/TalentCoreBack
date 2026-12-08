@@ -15,6 +15,7 @@ export type CatalogKey =
   | 'registros-patronales'
   | 'tipos-ubicaciones'
   | 'empleados'
+  | 'empleados-inactivos'
   | 'tipos-monedas'
   | 'periodicidades-pagos'
   | 'cursos'
@@ -22,7 +23,9 @@ export type CatalogKey =
   | 'unidades-operativas'
   | 'modulos-flujo'
   | 'tipos-puestos'
-  | 'puestos';
+  | 'puestos'
+  | 'movimientos-internos'
+  | 'incidencias';
 
 @Injectable()
 export class CatalogsService {
@@ -188,6 +191,21 @@ export class CatalogsService {
           };
         });
 
+      case 'empleados-inactivos':
+        return this.prisma.empleados.findMany({
+          where: { activo: false },
+          select: {
+            idEmpleado: true,
+            nombre: true,
+            primerApellido: true,
+            segundoApellido: true,
+            correo: true,
+            telefonoMovil: true,
+            idSite: true,
+            idPuesto: true,
+          }
+        });
+
       case 'tipos-monedas':
         return this.prisma.catTiposMoneda.findMany({
           where: { activo: true },
@@ -235,6 +253,24 @@ export class CatalogsService {
       case 'puestos':
         return this.prisma.catPuestos.findMany({
           where: { Activo: true, idEmpresa: companyId }
+        })
+
+      case 'movimientos-internos':
+        return this.prisma.catTipoMovimiento.findMany({
+          where: {
+            CatModuloFlujo: {
+              codigo: 'MOVIMIENTOS'
+            }
+          }
+        })
+
+      case 'incidencias':
+        return this.prisma.catTipoMovimiento.findMany({
+          where: {
+            CatModuloFlujo: {
+              codigo: 'INCIDENCIAS'
+            }
+          }
         })
 
       default:

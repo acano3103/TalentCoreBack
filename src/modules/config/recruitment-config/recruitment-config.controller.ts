@@ -13,6 +13,7 @@ import { UpdateRecruitmentConfigDto } from './dto/update-recruitment-config.dto'
 export class RecruitmentConfigController {
   constructor(private readonly recruitmentConfigService: RecruitmentConfigService) { }
 
+  // Obtenemos la configuración de reclutamiento
   @Get()
   @ApiOperation({ summary: 'Config data for recruitment', description: 'Returns configuration data for recruitment module by company' })
   @ApiResponse({ status: 200, description: 'Config data retrieved successfully' })
@@ -25,6 +26,7 @@ export class RecruitmentConfigController {
     return this.recruitmentConfigService.getConfiguracionReclutamiento(user.idTenant, companyId);
   }
 
+  // Actualizamos la configuración de reclutamiento
   @Put()
   @ApiOperation({ summary: 'Update recruitment configuration', description: 'Updates or creates the configuration payload for recruitment module' })
   @ApiResponse({ status: 200, description: 'Configuration updated successfully' })
