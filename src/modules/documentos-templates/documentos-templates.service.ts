@@ -618,7 +618,7 @@ export class DocumentosTemplatesService {
                 : null;
         }
 
-        const [puesto, estadoCivil, salario, datosBancarios, empresa] = await Promise.all([
+        const [puesto, estadoCivil, genero, salario, datosBancarios, empresa] = await Promise.all([
             empleado?.idPuesto
                 ? this.prisma.catPuestos.findUnique({
                     where: { idPuesto: empleado.idPuesto },
@@ -627,6 +627,11 @@ export class DocumentosTemplatesService {
             empleado?.idEstadoCivil
                 ? this.prisma.catEstadoCivil.findUnique({
                     where: { idEstadoCivil: empleado.idEstadoCivil },
+                })
+                : null,
+            empleado?.idGenero
+                ? this.prisma.catGenero.findUnique({
+                    where: { idGenero: empleado.idGenero },
                 })
                 : null,
             empleado
@@ -752,6 +757,7 @@ export class DocumentosTemplatesService {
             'empleado.correo': empleado?.correo || '',
             'empleado.direccion': direccionEmpleado,
             'empleado.estado_civil': estadoCivil?.Descripcion || '',
+            'empleado.sexo': genero?.Descripcion || '',
             'empleado.puesto': puesto?.NombrePuesto || '',
             'empleado.area': area?.Descripcion || '',
             'empleado.ubicacion': siteEmpleado?.Descripcion || direccionSiteEmpleado,
