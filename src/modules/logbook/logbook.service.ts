@@ -558,10 +558,14 @@ export class LogbookService {
                     registro.nombreDispositivo ?? null;
             }
 
+            const esIvr = registro.canal === 'IVR';
+            const telefonoOrigen = esIvr ? (registro.telefonoOrigen ?? null) : null;
+            const telefonoDestino = esIvr ? (registro.telefonoDestino ?? null) : null;
+
             // --------------------------------------------------
             // RESPUESTA FINAL
             // Conservamos la estructura del findAll y agregamos
-            // ubicacionDetalle para el modal de información.
+            // ubicacionDetalle e información de IVR.
             // --------------------------------------------------
             return {
                 idRegistro: registro.idRegistro.toString(),
@@ -575,6 +579,14 @@ export class LogbookService {
                 fechaHoraRegistro: registro.fechaHoraRegistro,
                 tipo: registro.tipo,
                 canal: registro.canal,
+
+                telefonoOrigen,
+                telefonoDestino,
+                ivr: {
+                    esIvr,
+                    telefonoOrigen,
+                    telefonoDestino,
+                },
 
                 ubicacionDispositivo,
 
