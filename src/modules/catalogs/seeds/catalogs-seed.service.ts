@@ -778,27 +778,32 @@ export class CatalogsSeedService implements OnModuleInit {
             { clave: 'empresa.codigo_postal', nombre: 'Código postal', grupo: 'Datos de la empresa', entidad: 'empresa', descripcion: 'Código postal del domicilio fiscal', orden: 5 },
             { clave: 'empresa.telefono', nombre: 'Teléfono de la empresa', grupo: 'Datos de la empresa', entidad: 'empresa', descripcion: 'Teléfono de contacto de la empresa', orden: 6 },
             { clave: 'empresa.correo', nombre: 'Correo de la empresa', grupo: 'Datos de la empresa', entidad: 'empresa', descripcion: 'Correo electrónico de la empresa', orden: 7 },
+            // FECHA DE GENERACIÓN
+            { clave: 'fecha_generacion.completa', nombre: 'Fecha de generación completa', grupo: 'Fecha de generación', entidad: 'sistema', descripcion: 'Fecha completa de generación del documento', orden: 1 },
+            { clave: 'fecha_generacion.dia', nombre: 'Día de generación', grupo: 'Fecha de generación', entidad: 'sistema', descripcion: 'Día de generación del documento', orden: 2 },
+            { clave: 'fecha_generacion.mes', nombre: 'Mes de generación', grupo: 'Fecha de generación', entidad: 'sistema', descripcion: 'Mes de generación del documento', orden: 3 },
+            { clave: 'fecha_generacion.anio', nombre: 'Año de generación', grupo: 'Fecha de generación', entidad: 'sistema', descripcion: 'Año de generación del documento', orden: 4 },
         ];
 
         for (const campo of campos) {
             await this.prisma.$executeRaw`
-                INSERT INTO CatCamposPlantilla
-                    (clave, nombre, grupo, entidad, descripcion, orden)
-                VALUES (
-                    ${campo.clave},
-                    ${campo.nombre},
-                    ${campo.grupo},
-                    ${campo.entidad},
-                    ${campo.descripcion},
-                    ${campo.orden}
-                )
-                ON DUPLICATE KEY UPDATE
-                    nombre = VALUES(nombre),
-                    grupo = VALUES(grupo),
-                    entidad = VALUES(entidad),
-                    descripcion = VALUES(descripcion),
-                    orden = VALUES(orden);
-                `;
+            INSERT INTO CatCamposPlantilla
+                (clave, nombre, grupo, entidad, descripcion, orden)
+            VALUES (
+                ${campo.clave},
+                ${campo.nombre},
+                ${campo.grupo},
+                ${campo.entidad},
+                ${campo.descripcion},
+                ${campo.orden}
+            )
+            ON DUPLICATE KEY UPDATE
+                nombre = VALUES(nombre),
+                grupo = VALUES(grupo),
+                entidad = VALUES(entidad),
+                descripcion = VALUES(descripcion),
+                orden = VALUES(orden);
+            `;
         }
     }
 }

@@ -741,6 +741,19 @@ export class DocumentosTemplatesService {
             ].filter(Boolean).join(', ')
             : '';
 
+        const ahora = new Date();
+        const partesFecha = new Intl.DateTimeFormat('es-MX', {
+            timeZone: 'America/Mexico_City',
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+        }).formatToParts(ahora);
+
+        const diaGeneracion = partesFecha.find(p => p.type === 'day')?.value || '';
+        const mesGeneracion = partesFecha.find(p => p.type === 'month')?.value || '';
+        const anioGeneracion = partesFecha.find(p => p.type === 'year')?.value || '';
+        const fechaGeneracionCompleta = `${anioGeneracion}-${mesGeneracion}-${diaGeneracion}`;
+
         const valoresDisponibles: Record<string, string> = {
             // DATOS DEL EMPLEADO
             'empleado.nombre': nombreCompleto,
@@ -788,6 +801,12 @@ export class DocumentosTemplatesService {
             'empresa.codigo_postal': domicilioEmpresa?.codigo_postal || '',
             'empresa.telefono': empresa?.telefono || '',
             'empresa.correo': empresa?.correo || '',
+
+            // DATOS DEL SISTEMA
+            'fecha_generacion.completa': fechaGeneracionCompleta,
+            'fecha_generacion.dia': diaGeneracion,
+            'fecha_generacion.mes': mesGeneracion,
+            'fecha_generacion.anio': anioGeneracion,
         };
 
         const valoresIniciales: Record<string, string> = {};
