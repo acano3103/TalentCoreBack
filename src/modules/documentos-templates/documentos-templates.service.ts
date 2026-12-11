@@ -742,17 +742,27 @@ export class DocumentosTemplatesService {
             : '';
 
         const ahora = new Date();
+
         const partesFecha = new Intl.DateTimeFormat('es-MX', {
             timeZone: 'America/Mexico_City',
             day: '2-digit',
-            month: '2-digit',
+            month: 'long',
             year: 'numeric',
         }).formatToParts(ahora);
 
+        const partesNumericas = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'America/Mexico_City',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).formatToParts(ahora);
+
         const diaGeneracion = partesFecha.find(p => p.type === 'day')?.value || '';
-        const mesGeneracion = partesFecha.find(p => p.type === 'month')?.value || '';
+        const mesGeneracion = partesFecha.find(p => p.type === 'month')?.value || ''; // ej. "diciembre"
         const anioGeneracion = partesFecha.find(p => p.type === 'year')?.value || '';
-        const fechaGeneracionCompleta = `${anioGeneracion}-${mesGeneracion}-${diaGeneracion}`;
+
+        const mesNumero = partesNumericas.find(p => p.type === 'month')?.value || '';
+        const fechaGeneracionCompleta = `${anioGeneracion}-${mesNumero}-${diaGeneracion}`;
 
         const valoresDisponibles: Record<string, string> = {
             // DATOS DEL EMPLEADO
