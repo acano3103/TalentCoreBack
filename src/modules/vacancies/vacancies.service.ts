@@ -515,8 +515,8 @@ export class VacanciesService {
             where: {
                 idVacante: requisitionId,
                 idTenant: activeUser.idTenant,
-                idEmpresa: companyId
-            }
+                idEmpresa: companyId,
+            },
         });
 
         if (!requisition) {
@@ -525,19 +525,16 @@ export class VacanciesService {
             );
         }
 
-        // Identificador del rol de Recursos Humanos
-        const ID_ROL_RECURSOS_HUMANOS = 2;
-
-        // Obtener todos los roles activos del usuario
-        const userRoles = await this.prisma.relUsuarioRol.findMany({
-            where: {
-                idUsuario: activeUser.id,
-                activo: true
-            },
-            select: {
-                idRol: true
-            }
-        });
+        // Obtener las descripciones de los roles activos del usuario en el tenant actual
+        const userRoles = await this.prisma.$queryRaw<{ descripcion: string }[]>`
+            SELECT r.descripcion
+            FROM RelUsuarioRol rur
+            INNER JOIN CatRoles r ON r.idRol = rur.idRol
+            WHERE rur.idUsuario = ${activeUser.id}
+                AND rur.activo = 1
+                AND r.activo = 1
+                AND r.idTenant = ${activeUser.idTenant}
+        `;
 
         if (!userRoles.length) {
             throw new NotFoundException(
@@ -545,104 +542,86 @@ export class VacanciesService {
             );
         }
 
-        // Comprobar si el usuario tiene el rol de Recursos Humanos
-        const isHumanResources = userRoles.some(
-            role => role.idRol === ID_ROL_RECURSOS_HUMANOS
+        const normalizedRoles = userRoles.map((r) =>
+            String(r.descripcion || '').trim().toUpperCase()
         );
+
+        const isHumanResources = normalizedRoles.includes('RH');
+        const isRecruiter = normalizedRoles.includes('RECLUTADOR');
+        const hasEmergencyApprovalRole = isHumanResources || isRecruiter;
 
         let canApproveOrReject = false;
         let userContextRole = 'VIEWER';
 
         const status = requisition.idEstatusVacante;
 
-        // --- ESCENARIO 1: Pendiente de Manager (Estatus 1) ---
-        if (status === 1) {
+        // --- PRIORIDAD GLOBAL: RH o Reclutador pueden aprobar de emergencia sin importar el estatus ---
+        if (hasEmergencyApprovalRole) {
+            canApproveOrReject = true;
+            userContextRole = isHumanResources ? 'RECURSOS_HUMANOS' : 'RECLUTADOR';
+        }
+        // --- ESCENARIO 1: Pendiente de Manager (Estatus 1) para otros roles ---
+        else if (status === 1) {
+            const creadorUser = await this.prisma.auth_user.findUnique({
+                where: {
+                    id: requisition.idUsuarioCreador,
+                },
+            });
 
-            // PRIORIDAD 1: Recursos Humanos puede aprobar como emergencia
-            if (isHumanResources) {
-                canApproveOrReject = true;
-                userContextRole = 'RECURSOS_HUMANOS';
+            if (creadorUser) {
+                // Buscamos quién es el jefe inmediato del creador
+                const bossResult = await this.prisma.$queryRaw<any[]>`
+                SELECT u.uuid
+                FROM Empleados creador
+                JOIN Empleados jefe
+                    ON creador.idJefeInmediato = jefe.idEmpleado
+                JOIN auth_user u
+                    ON jefe.idUsuario = u.uuid
+                WHERE creador.idUsuario = ${creadorUser.uuid}
+                    AND creador.idEmpresa = ${companyId}
+                    AND jefe.activo = 1
+                    AND u.is_active = 1
+            `;
 
-            } else {
-
-                // Obtenemos el creador de la vacante
-                const creadorUser = await this.prisma.auth_user.findUnique({
-                    where: {
-                        id: requisition.idUsuarioCreador
-                    }
-                });
-
-                if (creadorUser) {
-
-                    // Buscamos quién es el jefe inmediato del creador
-                    const bossResult = await this.prisma.$queryRaw<any[]>`
-                    SELECT u.uuid
-                    FROM Empleados creador
-                    JOIN Empleados jefe
-                        ON creador.idJefeInmediato = jefe.idEmpleado
-                    JOIN auth_user u
-                        ON jefe.idUsuario = u.uuid
-                    WHERE creador.idUsuario = ${creadorUser.uuid}
-                        AND creador.idEmpresa = ${companyId}
-                        AND jefe.activo = 1
-                        AND u.is_active = 1
-                `;
-
-                    // Si el usuario conectado es el jefe inmediato
-                    if (
-                        bossResult &&
-                        bossResult.length > 0 &&
-                        bossResult[0].uuid === activeUser.uuid
-                    ) {
-                        canApproveOrReject = true;
-                        userContextRole = 'JEFE_INMEDIATO';
-                    }
-
-                    // Si es el creador de la requisición
-                    else if (
-                        requisition.idUsuarioCreador === activeUser.id
-                    ) {
-                        userContextRole = 'CREADOR';
-                    }
+                // Si el usuario conectado es el jefe inmediato
+                if (
+                    bossResult &&
+                    bossResult.length > 0 &&
+                    bossResult[0].uuid === activeUser.uuid
+                ) {
+                    canApproveOrReject = true;
+                    userContextRole = 'JEFE_INMEDIATO';
+                }
+                // Si es el creador de la requisición
+                else if (requisition.idUsuarioCreador === activeUser.id) {
+                    userContextRole = 'CREADOR';
                 }
             }
         }
 
-        // --- ESCENARIO 2: Aprobado por Manager (Estatus 2) ---
-        else if (status === 2) {
-
-            // Recursos Humanos es el responsable de la siguiente aprobación
-            if (isHumanResources) {
-                canApproveOrReject = true;
-                userContextRole = 'RECURSOS_HUMANOS';
-            }
-        }
-
-        // Obtener reclutadores disponibles de la empresa
+        // Obtener reclutadores disponibles de la empresa (validando rol por nombre y tenant)
         const recluiters = await this.prisma.$queryRaw<any[]>`
-        SELECT
+        SELECT DISTINCT
             e.idEmpleado,
-            CONCAT(
-                e.nombre,
-                ' ',
-                e.primerApellido,
-                ' ',
-                e.segundoApellido
-            ) AS nombre,
+            CONCAT(e.nombre, ' ', e.primerApellido, ' ', e.segundoApellido) AS nombre,
             cp.NombrePuesto
         FROM Empleados e
         JOIN auth_user u
             ON e.idUsuario = u.uuid
         JOIN RelUsuarioRol rur
             ON u.id = rur.idUsuario
+        JOIN CatRoles r
+            ON r.idRol = rur.idRol
         JOIN CatPuestos cp
             ON cp.idPuesto = e.idPuesto
         WHERE e.activo = 1
             AND u.is_active = 1
             AND rur.activo = 1
+            AND r.activo = 1
             AND cp.aprobada = true
             AND cp.pendiente = false
-            AND rur.idRol = 4
+            AND UPPER(TRIM(r.descripcion)) = 'RECLUTADOR'
+            AND r.idTenant = ${activeUser.idTenant}
             AND e.idEmpresa = ${companyId}
     `;
 
@@ -650,9 +629,9 @@ export class VacanciesService {
             requisition,
             permissions: {
                 canApproveOrReject,
-                userContextRole
+                userContextRole,
             },
-            recluiters
+            recluiters,
         };
     }
 
@@ -1030,28 +1009,46 @@ export class VacanciesService {
     `;
 
         const normalizedRoles = userRoles.map(role =>
-            role.descripcion.trim().toLowerCase()
+            String(role.descripcion || '')
+                .trim()
+                .toLowerCase()
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
         );
 
         const isHumanResources = normalizedRoles.includes('rh');
+        const isRecruiter = normalizedRoles.includes('reclutador');
+        const hasEmergencyApprovalRole = isHumanResources || isRecruiter;
 
-        // RH tiene autorización especial para aprobar y publicar
-        // incluso cuando la requisición sigue pendiente del Manager.
-        const canEvaluateAsRH =
-            isHumanResources &&
-            (currentStatus === 1 || currentStatus === 2);
+        // RH o Reclutamiento tienen autorización especial para aprobar y publicar
+        // sin importar el estatus en el que se encuentre la requisición.
+        const canEvaluateAsEmergencyRole = hasEmergencyApprovalRole;
 
-        if (!permissions.canApproveOrReject && !canEvaluateAsRH) {
+        if (!permissions.canApproveOrReject && !canEvaluateAsEmergencyRole) {
             throw new ForbiddenException(
                 'No tienes privilegios para dictaminar esta requisición en su estatus actual.'
             );
         }
 
         // Determinar el contexto efectivo del usuario.
-        // Si tiene RH, este rol tiene prioridad.
+        // Si tiene RH o Reclutador, este rol tiene prioridad de emergencia;
+        // si no, conserva el contexto original (JEFE_INMEDIATO, etc.).
         const userContextRole = isHumanResources
             ? 'RECURSOS_HUMANOS'
-            : permissions.userContextRole;
+            : isRecruiter
+                ? 'RECLUTADOR'
+                : permissions.userContextRole;
+
+        const isEmergencyPublisher =
+            userContextRole === 'RECURSOS_HUMANOS' ||
+            userContextRole === 'RECLUTADOR';
+
+        const approverRoleLabel =
+            userContextRole === 'RECURSOS_HUMANOS'
+                ? 'Recursos Humanos'
+                : userContextRole === 'RECLUTADOR'
+                    ? 'Reclutamiento'
+                    : 'el Jefe Inmediato';
 
         // Obtener información del creador original.
         const creadorUser = await this.prisma.auth_user.findUnique({
@@ -1076,10 +1073,7 @@ export class VacanciesService {
 
             if (userContextRole === 'JEFE_INMEDIATO' && currentStatus === 1) {
                 rejectionStatus = 3;
-            } else if (
-                userContextRole === 'RECURSOS_HUMANOS' &&
-                (currentStatus === 1 || currentStatus === 2)
-            ) {
+            } else if (isEmergencyPublisher) {
                 rejectionStatus = 6;
             } else {
                 throw new ForbiddenException(
@@ -1104,10 +1098,7 @@ export class VacanciesService {
                         accion: 'RECHAZAR',
                         tablaOrigen: 'Vacantes',
                         idRegistro: String(requisitionId),
-                        descripcion: `Requisición rechazada por ${userContextRole === 'RECURSOS_HUMANOS'
-                            ? 'Recursos Humanos'
-                            : 'el Jefe Inmediato'
-                            }: ${activeUser.first_name} ${activeUser.last_name}`,
+                        descripcion: `Requisición rechazada por ${approverRoleLabel}: ${activeUser.first_name} ${activeUser.last_name}`,
                         fechaCreacion: new Date()
                     }
                 });
@@ -1119,7 +1110,7 @@ export class VacanciesService {
         }
 
         // =========================================================
-        // APROBACIÓN DEL MANAGER
+        // APROBACIÓN DEL MANAGER (FLUJO ORIGINAL INTACTO)
         // Estatus 1 -> Estatus 2
         // =========================================================
         if (
@@ -1248,15 +1239,10 @@ export class VacanciesService {
         }
 
         // =========================================================
-        // APROBACIÓN Y PUBLICACIÓN DE RECURSOS HUMANOS
-        //
-        // Estatus 1 -> Estatus 5 (publicada directamente).
-        // Estatus 2 -> Estatus 5 (publicación normal).
+        // APROBACIÓN Y PUBLICACIÓN DE EMERGENCIA (RH o RECLUTADOR)
+        // Aplica sin importar el estatus actual.
         // =========================================================
-        if (
-            (currentStatus === 1 || currentStatus === 2) &&
-            userContextRole === 'RECURSOS_HUMANOS'
-        ) {
+        if (isEmergencyPublisher) {
 
             const baseUrl = this.configService
                 .get<string>('FRONT_URL')
@@ -1317,7 +1303,7 @@ export class VacanciesService {
                         accion: 'APROBAR',
                         tablaOrigen: 'Vacantes',
                         idRegistro: String(requisitionId),
-                        descripcion: `Requisición aprobada y publicada por Recursos Humanos: ${activeUser.first_name} ${activeUser.last_name}`,
+                        descripcion: `Requisición aprobada y publicada por ${approverRoleLabel}: ${activeUser.first_name} ${activeUser.last_name}`,
                         fechaCreacion: new Date()
                     }
                 });
@@ -1332,7 +1318,7 @@ export class VacanciesService {
                     notificationTypeCode: 'REQUISITION_APPROVED_BY_RH',
                     to: creadorUser.email,
                     phone: creadorUser.phone,
-                    subject: 'Tu requisición fue autorizada y publicada por Recursos Humanos',
+                    subject: `Tu requisición fue autorizada y publicada por ${approverRoleLabel}`,
                     context: {
                         positionName: position?.NombrePuesto,
                         requestDate: requisition.fechaCreacion?.toLocaleDateString() || ''
@@ -1344,8 +1330,8 @@ export class VacanciesService {
 
             return {
                 message: currentStatus === 1
-                    ? 'Requisición aprobada y publicada directamente por Recursos Humanos.'
-                    : 'Requisición aprobada y publicada con éxito.',
+                    ? `Requisición aprobada y publicada directamente por ${approverRoleLabel}.`
+                    : `Requisición aprobada y publicada con éxito por ${approverRoleLabel}.`,
                 urls: links
             };
         }
