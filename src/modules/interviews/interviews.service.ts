@@ -57,13 +57,18 @@ export class InterviewsService {
             select: {
                 idVacante: true,
                 CatPuestos: {
-                    select: { NombrePuesto: true }
-                }
-            }
+                    select: { NombrePuesto: true },
+                },
+                CatSites: {
+                    select: { Descripcion: true },
+                },
+            },
         });
-        return activeVacancies.map(v => ({
+
+        return activeVacancies.map((v) => ({
             idVacante: v.idVacante,
-            nombrePuesto: v.CatPuestos.NombrePuesto,
+            nombrePuesto: v.CatPuestos?.NombrePuesto ?? '',
+            nombreSite: v.CatSites?.Descripcion ?? '',
         }));
     }
 
