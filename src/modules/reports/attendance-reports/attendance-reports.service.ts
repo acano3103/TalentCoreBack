@@ -1,21 +1,101 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { ActiveUserDto } from 'src/modules/auth/dto/active-user.dto';
 import { DailyAttendanceReportFilterDto } from './dto/daily-attendance-report.dto';
 import { ExcelColumn, ExcelExportService } from 'src/common/services/excel-export.service';
 import { Prisma } from 'generated/prisma/client';
 import { AttendanceTrackingConfigService } from 'src/modules/config/attendance-config/attendance-config.service';
-import { EvaluacionEntrada, FilaReporteFaltas, FilaReporteHorasSemanales, ToleranciaConfig } from './interfaces/attendance-report.interface';
+import { CustomReportConfig, EvaluacionEntrada, FilaReporteFaltas, FilaReporteHorasSemanales, ToleranciaConfig } from './interfaces/attendance-report.interface';
 import { LegalWorkdayService } from 'src/modules/legal-workday/legal-workday.service';
+import { CustomAttendanceReportQueryDto } from './dto/custom-attendance-report.dto';
+import { CUSTOM_REPORTS_REGISTRY } from './queries/custom-queries.registry';
 
 @Injectable()
 export class AttendanceReportsService {
+  private readonly customReportsRegistry: Map<string, CustomReportConfig>;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly excelExportService: ExcelExportService,
     private readonly attendanceConfigService: AttendanceTrackingConfigService,
     private readonly legalWorkdayService: LegalWorkdayService,
   ) { }
+
+  private normalizeCellValue(val: any): string | number | Date | boolean {
+    if (val === null || val === undefined) return '';
+    if (typeof val === 'bigint') return Number(val);
+    if (val instanceof Date) return val.toISOString().split('T')[0];
+    if (typeof val === 'object' && typeof val.toNumber === 'function') {
+      return val.toNumber();
+    }
+    return val;
+  }
+
+  async exportCustomReportExcel(
+    user: ActiveUserDto,
+    companyId: number,
+    query: CustomAttendanceReportQueryDto,
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const { reportKey, dateFrom, dateTo } = query;
+
+    if (new Date(dateFrom) > new Date(dateTo)) {
+      throw new BadRequestException('La fecha de inicio no puede ser mayor que la fecha de fin.');
+    }
+
+    const reportDef = CUSTOM_REPORTS_REGISTRY.get(reportKey);
+    if (!reportDef) {
+      throw new BadRequestException(`El reporte personalizado "${reportKey}" no existe.`);
+    }
+
+    if (!reportDef.allowedCompanyIds.includes(companyId)) {
+      throw new ForbiddenException(
+        'Este reporte personalizado no está habilitado para la empresa seleccionada.',
+      );
+    }
+
+    const rawRows = await reportDef.runQuery(this.prisma, {
+      companyId,
+      dateFrom,
+      dateTo,
+    });
+
+    const rows = Array.isArray(rawRows) ? rawRows : [];
+    const columnKeys = rows.length > 0 ? Object.keys(rows[0]) : [];
+
+    const normalizedRows = rows.map((row) => {
+      const normalized: Record<string, any> = {};
+      for (const key of columnKeys) {
+        normalized[key] = this.normalizeCellValue(row[key]);
+      }
+      return normalized;
+    });
+
+    const columns: ExcelColumn<Record<string, any>>[] = columnKeys.map((key) => {
+      const isDayCol = key.startsWith('Sem ');
+      const isWideText =
+        key === 'Nombre trabajador' ||
+        key === 'Razón social' ||
+        key === 'Servicio' ||
+        key === 'Puesto';
+
+      return {
+        header: key,
+        key,
+        width: isDayCol ? 20 : isWideText ? 34 : 16,
+      };
+    });
+
+    const buffer = await this.excelExportService.generate({
+      sheetName: reportDef.sheetName,
+      columns,
+      rows: normalizedRows,
+    });
+
+    return {
+      buffer,
+      filename: `${reportDef.filename}_${dateFrom}_a_${dateTo}`,
+    };
+  }
 
   // Filtra empleados por Empresa, Ubicación (idSite), Área (vía puestos)
   // y búsqueda libre por número de nómina o nombre completo.
