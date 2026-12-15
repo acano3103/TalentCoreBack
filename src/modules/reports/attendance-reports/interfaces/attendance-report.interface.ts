@@ -63,3 +63,17 @@ export interface FilaReporteFaltas {
     revisada: number;
     idJornada: number;
 }
+
+export interface CustomReportConfig {
+    reportKey: string;
+    sheetName: string;
+    filename: string;
+    allowedCompanyIds: number[];
+    leadingHeaders: string[];
+    trailingHeaders: string[];
+    execute: (params: {
+        companyId: number;
+        dateFrom: string;
+        dateTo: string;
+    }) => Promise<any>;
+}
