@@ -188,18 +188,22 @@ export class PermissionsService {
             );
         }
 
-        // 1. Validar al usuario solicitante.
-        const requesterEmployee = await this.prisma.empleados.findFirst({
+        // 1. Validar al usuario solicitante en el tenant (priorizando la empresa destino).
+        const empleadosSolicitante = await this.prisma.empleados.findMany({
             where: {
                 idUsuario: activeUser.uuid,
-                idEmpresa: companyId,
                 idTenant: activeUser.idTenant,
                 activo: true,
             },
             select: {
                 idEmpleado: true,
+                idEmpresa: true,
             },
         });
+
+        const requesterEmployee =
+            empleadosSolicitante.find((emp) => emp.idEmpresa === companyId) ??
+            empleadosSolicitante[0];
 
         if (!requesterEmployee) {
             throw new NotFoundException(

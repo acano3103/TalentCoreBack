@@ -234,20 +234,23 @@ export class VacationsService {
     companyId: number,
     dto: CreateVacationRequestDto,
   ) {
-    // 1. Identificar al solicitante activo en la empresa
-    const requesterEmployee = await this.prisma.empleados.findFirst({
+    // 1. Identificar al solicitante activo en el tenant (priorizando la empresa destino).
+    const empleadosSolicitante = await this.prisma.empleados.findMany({
       where: {
         idUsuario: activeUser.uuid,
-        idEmpresa: companyId,
         idTenant: activeUser.idTenant,
         activo: true,
       },
-      select: { idEmpleado: true },
+      select: { idEmpleado: true, idEmpresa: true },
     });
+
+    const requesterEmployee =
+      empleadosSolicitante.find((emp) => emp.idEmpresa === companyId) ??
+      empleadosSolicitante[0];
 
     if (!requesterEmployee) {
       throw new NotFoundException(
-        'El usuario en sesión no cuenta con un registro de empleado activo en esta empresa.',
+        'El usuario en sesión no cuenta con un registro de empleado activo en este tenant.',
       );
     }
 

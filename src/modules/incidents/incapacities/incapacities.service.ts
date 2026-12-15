@@ -49,19 +49,22 @@ export class IncapacitiesService {
             );
         }
 
-        // 2. Validar al usuario solicitante.
+        // 2. Validar al usuario solicitante en el tenant (priorizando la empresa destino).
+        const empleadosSolicitante = await this.prisma.empleados.findMany({
+            where: {
+                idUsuario: activeUser.uuid,
+                idTenant: activeUser.idTenant,
+                activo: true,
+            },
+            select: {
+                idEmpleado: true,
+                idEmpresa: true,
+            },
+        });
+
         const requesterEmployee =
-            await this.prisma.empleados.findFirst({
-                where: {
-                    idUsuario: activeUser.uuid,
-                    idEmpresa: companyId,
-                    idTenant: activeUser.idTenant,
-                    activo: true,
-                },
-                select: {
-                    idEmpleado: true,
-                },
-            });
+            empleadosSolicitante.find((emp) => emp.idEmpresa === companyId) ??
+            empleadosSolicitante[0];
 
         if (!requesterEmployee) {
             throw new NotFoundException(

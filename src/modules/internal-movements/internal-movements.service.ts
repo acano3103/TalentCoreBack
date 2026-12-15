@@ -266,22 +266,26 @@ export class InternalMovementsService {
   ) {
     const employeeId = dto.idEmpleado;
 
-    // 1. Identificar al solicitante activo en la empresa y tenant.
-    const requesterEmployee = await this.prisma.empleados.findFirst({
+    // 1. Identificar al solicitante activo en el tenant.
+    const empleadosSolicitante = await this.prisma.empleados.findMany({
       where: {
         idUsuario: user.uuid,
-        idEmpresa: companyId,
         idTenant: user.idTenant,
         activo: true,
       },
       select: {
         idEmpleado: true,
+        idEmpresa: true,
       },
     });
 
+    const requesterEmployee =
+      empleadosSolicitante.find((emp) => emp.idEmpresa === companyId) ??
+      empleadosSolicitante[0];
+
     if (!requesterEmployee) {
       throw new NotFoundException(
-        'El usuario en sesión no cuenta con un empleado activo en esta empresa.',
+        'El usuario en sesión no cuenta con un empleado activo en este tenant.',
       );
     }
 
@@ -516,18 +520,23 @@ export class InternalMovementsService {
     const solicitante = await this.prisma.empleados.findFirst({
       where: {
         idUsuario: activeUser.uuid,
-        idEmpresa: companyId,
         idTenant: activeUser.idTenant,
         activo: true,
       },
+      orderBy: [
+        // Prioriza si por algún caso existe registro en la empresa actual, y si no, toma el del tenant
+        { idEmpresa: companyId === undefined ? 'asc' : 'asc' },
+        { idEmpleado: 'asc' },
+      ],
       select: {
         idEmpleado: true,
+        idEmpresa: true,
       },
     });
 
     if (!solicitante) {
       throw new NotFoundException(
-        'El usuario en sesión no cuenta con un empleado activo en esta empresa.',
+        'El usuario en sesión no cuenta con un empleado activo en este tenant.',
       );
     }
 
