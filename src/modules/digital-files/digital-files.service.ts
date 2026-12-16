@@ -41,7 +41,13 @@ export class DigitalFilesService {
     this.mediaRoot = this.configService.get<string>('MEDIA_ROOT_PATH')!;
   }
 
-  async listExpedientes(companyId: number, page: number, limit: number, search: string, user: ActiveUserDto) {
+  async listExpedientes(
+    companyId: number,
+    page: number,
+    limit: number,
+    search: string,
+    user: ActiveUserDto,
+  ) {
     if (!user.idTenant) {
       throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
     }
@@ -57,6 +63,7 @@ export class DigitalFilesService {
             { primerApellido: { contains: search } },
             { segundoApellido: { contains: search } },
             { curp: { contains: search } },
+            { numeroEmpleado: { contains: search } },
           ],
         }
         : {}),
@@ -84,8 +91,21 @@ export class DigitalFilesService {
       };
     }
 
+    const idsSite = [
+      ...new Set(
+        empleados
+          .map((e) => e.idSite)
+          .filter((id): id is number => id !== null && id !== undefined),
+      ),
+    ];
+
     // Obtener en lote expedientes, puestos de empleados y documentos subidos
-    const [expedientes, documentosEmpleados, documentosPuestoList, documentosAdicionalesList] = await Promise.all([
+    const [
+      expedientes,
+      documentosEmpleados,
+      documentosPuestoList,
+      documentosAdicionalesList,
+    ] = await Promise.all([
       this.prisma.expedientes.findMany({
         where: { idEmpleado: { in: idsEmpleado }, idTenant: user.idTenant },
       }),
@@ -95,16 +115,45 @@ export class DigitalFilesService {
       }),
       // Obtener los documentos requeridos por los puestos de estos empleados
       this.prisma.documentosPuesto.findMany({
-        where: { idPuesto: { in: empleados.map(e => e.idPuesto).filter((id): id is number => id !== null) } },
+        where: {
+          idPuesto: {
+            in: empleados
+              .map((e) => e.idPuesto)
+              .filter((id): id is number => id !== null),
+          },
+        },
         select: { idPuesto: true, idDocumento: true },
       }),
       // Obtener documentos adicionales específicos de estos empleados usando raw query similar a getDocumentsByPosition
-      this.prisma.$queryRaw<{ idEmpleado: number; idDocumento: number }[]>`
+      this.prisma
+        .$queryRaw<{ idEmpleado: number; idDocumento: number }[]>`
         SELECT idEmpleado, idDocumento FROM DocumentosAdicionalesEmpleado WHERE idEmpleado IN (${idsEmpleado.join(',')});
-      `.catch(() => [] as { idEmpleado: number; idDocumento: number }[]) // Fallback seguro por si la tabla cambia
+      `
+        .catch(() => [] as { idEmpleado: number; idDocumento: number }[]), // Fallback seguro por si la tabla cambia
     ]);
 
-    const expedienteMap = new Map(expedientes.map((e) => [e.idEmpleado, e]));
+    // Consultar sites en lote por separado con tipado explícito para evitar que quede como never[]/any[]
+    const sitesList: Array<{ idSite: number; Descripcion: string | null }> =
+      idsSite.length > 0
+        ? await this.prisma.catSites.findMany({
+          where: {
+            idSite: { in: idsSite },
+            idTenant: user.idTenant,
+            Activo: true,
+          },
+          select: { idSite: true, Descripcion: true },
+        })
+        : [];
+
+    type ExpedienteItem = (typeof expedientes)[number];
+    const expedienteMap = new Map<number, ExpedienteItem>(
+      expedientes
+        .filter((e): e is ExpedienteItem & { idEmpleado: number } => e.idEmpleado !== null)
+        .map((e) => [e.idEmpleado, e]),
+    );
+    const siteMap = new Map<number, string | null>(
+      sitesList.map((s) => [s.idSite, s.Descripcion]),
+    );
 
     // Agrupar documentos subidos únicos por empleado (cuenta cuántos tipos de documentos distintos ha subido)
     const documentosSubidosMap = new Map<number, Set<number>>();
@@ -128,7 +177,9 @@ export class DigitalFilesService {
     // Mapear documentos adicionales por empleado
     const docsAdicionalesMap = new Map<number, Set<number>>();
     // Nota: Si $queryRaw con IN en string da problemas según el conector, manejamos de forma segura los adicionales:
-    const adicionalesSeguros = Array.isArray(documentosAdicionalesList) ? documentosAdicionalesList : [];
+    const adicionalesSeguros = Array.isArray(documentosAdicionalesList)
+      ? documentosAdicionalesList
+      : [];
     for (const da of adicionalesSeguros) {
       if (!docsAdicionalesMap.has(da.idEmpleado)) {
         docsAdicionalesMap.set(da.idEmpleado, new Set());
@@ -140,7 +191,9 @@ export class DigitalFilesService {
       const expediente = expedienteMap.get(e.idEmpleado);
 
       // Calcular total de documentos requeridos para este empleado
-      const reqPuesto = e.idPuesto ? docsPuestoMap.get(e.idPuesto) || new Set() : new Set();
+      const reqPuesto = e.idPuesto
+        ? docsPuestoMap.get(e.idPuesto) || new Set()
+        : new Set();
       const reqAdicionales = docsAdicionalesMap.get(e.idEmpleado) || new Set();
 
       // Combinar conjunto único de documentos requeridos (puesto + adicionales)
@@ -159,8 +212,13 @@ export class DigitalFilesService {
 
       return {
         idEmpleado: e.idEmpleado,
-        nombreCompleto: [e.nombre, e.primerApellido, e.segundoApellido].filter(Boolean).join(' '),
+        numeroEmpleado: e.numeroEmpleado ?? null,
+        nombreCompleto: [e.nombre, e.primerApellido, e.segundoApellido]
+          .filter(Boolean)
+          .join(' '),
         curp: e.curp,
+        idSite: e.idSite ?? null,
+        site: e.idSite ? (siteMap.get(e.idSite) ?? null) : null,
         idPuesto: e.idPuesto,
         puesto: e.CatPuestos?.NombrePuesto ?? null,
         estatusExpediente: expediente?.idEstatus ?? null,
