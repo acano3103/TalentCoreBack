@@ -6,8 +6,6 @@ import {
 } from './interfaces/recruitment-config.interface';
 import { UpdateRecruitmentConfigDto } from './dto/update-recruitment-config.dto';
 
-type ConfiguracionPorEmpresa = Record<string, Partial<RecruitmentModuleConfig>>;
-
 @Injectable()
 export class RecruitmentConfigService {
     private readonly logger = new Logger(RecruitmentConfigService.name);
@@ -28,7 +26,7 @@ export class RecruitmentConfigService {
 
     async getConfiguracionReclutamiento(
         idTenant: number,
-        companyId: number,
+        _companyId?: number,
     ): Promise<RecruitmentModuleConfig> {
         const registro = await this.prisma.tenantConfiguracionesModulos.findUnique({
             where: {
@@ -44,41 +42,23 @@ export class RecruitmentConfigService {
         }
 
         const payload = registro.configuracion as Partial<RecruitmentModuleConfig> & {
-            empresas?: ConfiguracionPorEmpresa;
+            empresas?: Record<string, Partial<RecruitmentModuleConfig>>;
         };
 
-        const configEmpresa = payload.empresas?.[String(companyId)] ?? payload;
-        return this.mergeConfig(configEmpresa);
+        const baseConfig = payload.requisitions
+            ? payload
+            : Object.values(payload.empresas ?? {})[0] ?? null;
+
+        return this.mergeConfig(baseConfig);
     }
 
     async updateConfiguracionReclutamiento(
         idTenant: number,
-        companyId: number,
+        _companyId: number,
         dto: UpdateRecruitmentConfigDto,
     ) {
         try {
-            const actual = await this.prisma.tenantConfiguracionesModulos.findUnique({
-                where: {
-                    idTenant_moduloCodigo: {
-                        idTenant,
-                        moduloCodigo: this.moduloCodigo,
-                    },
-                },
-            });
-
-            const payloadActual =
-                (actual?.configuracion as (Partial<RecruitmentModuleConfig> & {
-                    empresas?: ConfiguracionPorEmpresa;
-                }) | null) ?? {};
-
-            const nuevaConfigEmpresa: RecruitmentModuleConfig = this.mergeConfig(dto);
-
-            const configuracionFinal = {
-                empresas: {
-                    ...(payloadActual.empresas ?? {}),
-                    [String(companyId)]: nuevaConfigEmpresa,
-                },
-            };
+            const configuracionFinal: RecruitmentModuleConfig = this.mergeConfig(dto);
 
             const registro = await this.prisma.tenantConfiguracionesModulos.upsert({
                 where: {
@@ -100,17 +80,17 @@ export class RecruitmentConfigService {
             });
 
             this.logger.log(
-                `Configuración de reclutamiento actualizada para tenant ${idTenant}, empresa ${companyId}`,
+                `Configuración general de reclutamiento actualizada para tenant ${idTenant}`,
             );
 
             return {
                 message: 'Configuración actualizada exitosamente',
-                data: nuevaConfigEmpresa,
+                data: configuracionFinal,
                 raw: registro.configuracion,
             };
         } catch (error) {
             this.logger.error(
-                `Error al guardar configuración de reclutamiento para tenant ${idTenant}, empresa ${companyId}`,
+                `Error al guardar configuración de reclutamiento para tenant ${idTenant}`,
                 error?.stack || error,
             );
             throw new InternalServerErrorException(
