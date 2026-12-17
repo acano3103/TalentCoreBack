@@ -193,7 +193,7 @@ export class CatalogsService {
 
       case 'empleados-inactivos':
         return this.prisma.empleados.findMany({
-          where: { activo: false },
+          where: { idEmpresa: companyId, activo: false },
           select: {
             idEmpleado: true,
             nombre: true,
