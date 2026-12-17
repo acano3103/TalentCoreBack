@@ -298,6 +298,7 @@ export class RolesService {
                         },
                         select: {
                             idModulo: true,
+                            idPadre: true,
                         },
                     });
                     const conjuntoValidos = new Set(modulosValidos.map((modulo) => modulo.idModulo));
@@ -323,6 +324,55 @@ export class RolesService {
                         });
                     }
 
+                    // Normaliza la jerarquía: si un módulo hijo tiene `ver: true`,
+                    // su módulo padre también debe quedar con `ver: true`.
+                    const mapaPadrePorModulo = new Map<number, number | null>(
+                        modulosValidos.map((modulo) => [modulo.idModulo, modulo.idPadre]),
+                    );
+                    const mapaPermisosNormalizados = new Map(
+                        dto.permisos.map((permiso) => [permiso.idModulo, { ...permiso }]),
+                    );
+
+                    const padresPorActivar = new Set<number>();
+                    for (const permiso of dto.permisos) {
+                        if (!permiso.ver) continue;
+                        const idPadre = mapaPadrePorModulo.get(permiso.idModulo);
+                        if (idPadre != null) {
+                            padresPorActivar.add(idPadre);
+                        }
+                    }
+
+                    if (padresPorActivar.size > 0) {
+                        const padresValidos = await tx.catModulos.findMany({
+                            where: {
+                                idModulo: { in: Array.from(padresPorActivar) },
+                                Activo: true,
+                                idTenant,
+                            },
+                            select: {
+                                idModulo: true,
+                            },
+                        });
+
+                        for (const padre of padresValidos) {
+                            const permisoPadre = mapaPermisosNormalizados.get(padre.idModulo);
+                            if (permisoPadre) {
+                                permisoPadre.ver = true;
+                            } else {
+                                mapaPermisosNormalizados.set(padre.idModulo, {
+                                    idModulo: padre.idModulo,
+                                    ver: true,
+                                    crear: false,
+                                    editar: false,
+                                    eliminar: false,
+                                });
+                            }
+                        }
+                    }
+
+                    const permisosFinales = Array.from(mapaPermisosNormalizados.values());
+                    const idsModuloFinales = permisosFinales.map((permiso) => permiso.idModulo);
+
                     // Trae todas las filas del rol (no solo las del payload) en una sola
                     // consulta: sirve para comparar el estado previo, detectar los modulos
                     // removidos y evitar el updateMany cuando no hay nada que desactivar.
@@ -340,7 +390,7 @@ export class RolesService {
                         },
                     });
                     const mapaExistente = new Map(existentes.map((registro) => [registro.idModulo, registro]));
-                    const conjuntoPayload = new Set(idsModulo);
+                    const conjuntoPayload = new Set(idsModuloFinales);
 
                     let agregados = 0;
                     let modificados = 0;
@@ -348,7 +398,7 @@ export class RolesService {
 
                     // Solo se escribe lo que cambio: los modulos identicos al estado
                     // previo no generan consulta.
-                    for (const permiso of dto.permisos) {
+                    for (const permiso of permisosFinales) {
                         const registroActual = mapaExistente.get(permiso.idModulo);
                         const sinCambios =
                             registroActual !== undefined &&
@@ -402,7 +452,7 @@ export class RolesService {
                             where: {
                                 idRol: id,
                                 activo: true,
-                                ...(idsModulo.length > 0 ? { idModulo: { notIn: idsModulo } } : {}),
+                                ...(idsModuloFinales.length > 0 ? { idModulo: { notIn: idsModuloFinales } } : {}),
                             },
                             data: {
                                 activo: false,
@@ -464,4 +514,5 @@ export class RolesService {
             );
         }
     }
+
 }

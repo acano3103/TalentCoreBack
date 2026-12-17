@@ -10,8 +10,6 @@ import {
 } from './interfaces/digital-files-config.interface';
 import { UpdateDigitalFilesConfigDto } from './dto/update-digital-files-config.dto';
 
-type ConfiguracionPorEmpresa = Record<string, Partial<DigitalFilesModuleConfig>>;
-
 @Injectable()
 export class DigitalFilesConfigService {
     private readonly logger = new Logger(DigitalFilesConfigService.name);
@@ -58,7 +56,7 @@ export class DigitalFilesConfigService {
 
     async getConfiguracionExpedientesDigitales(
         idTenant: number,
-        companyId: number,
+        _companyId?: number,
     ): Promise<DigitalFilesModuleConfig> {
         const registro =
             await this.prisma.tenantConfiguracionesModulos.findUnique({
@@ -75,45 +73,26 @@ export class DigitalFilesConfigService {
         }
 
         const payload = registro.configuracion as Partial<DigitalFilesModuleConfig> & {
-            empresas?: ConfiguracionPorEmpresa;
+            empresas?: Record<string, Partial<DigitalFilesModuleConfig>>;
         };
 
-        const configEmpresa = payload.empresas?.[String(companyId)] ?? payload;
-        return this.mergeConfig(configEmpresa);
+        // Compatibilidad si antes existía `empresas`, pero priorizando config general del tenant
+        const baseConfig =
+            payload.reentry || payload.onboarding
+                ? payload
+                : Object.values(payload.empresas ?? {})[0] ?? null;
+
+        return this.mergeConfig(baseConfig);
     }
 
     async updateConfiguracionExpedientesDigitales(
         idTenant: number,
-        companyId: number,
+        _companyId: number | undefined,
         dto: UpdateDigitalFilesConfigDto,
     ) {
         try {
-            const actual =
-                await this.prisma.tenantConfiguracionesModulos.findUnique({
-                    where: {
-                        idTenant_moduloCodigo: {
-                            idTenant,
-                            moduloCodigo: this.moduloCodigo,
-                        },
-                    },
-                });
-
-            const payloadActual =
-                (actual?.configuracion as
-                    | (Partial<DigitalFilesModuleConfig> & {
-                        empresas?: ConfiguracionPorEmpresa;
-                    })
-                    | null) ?? {};
-
-            const nuevaConfigEmpresa: DigitalFilesModuleConfig =
+            const configuracionFinal: DigitalFilesModuleConfig =
                 this.mergeConfig(dto);
-
-            const configuracionFinal = {
-                empresas: {
-                    ...(payloadActual.empresas ?? {}),
-                    [String(companyId)]: nuevaConfigEmpresa,
-                },
-            };
 
             const registro =
                 await this.prisma.tenantConfiguracionesModulos.upsert({
@@ -136,17 +115,16 @@ export class DigitalFilesConfigService {
                 });
 
             this.logger.log(
-                `Configuración de expedientes digitales actualizada para tenant ${idTenant}, empresa ${companyId}`,
+                `Configuración general de expedientes digitales actualizada para tenant ${idTenant}`,
             );
 
             return {
                 message: 'Configuración actualizada exitosamente',
-                data: nuevaConfigEmpresa,
-                raw: registro.configuracion,
+                data: configuracionFinal,
             };
         } catch (error) {
             this.logger.error(
-                `Error al guardar configuración de expedientes digitales para tenant ${idTenant}, empresa ${companyId}`,
+                `Error al guardar configuración de expedientes digitales para tenant ${idTenant}`,
                 error?.stack || error,
             );
             throw new InternalServerErrorException(

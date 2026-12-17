@@ -16,6 +16,7 @@ export class RolesController {
 
     constructor(private readonly rolesService: RolesService) { }
 
+    // Obtenemos todos los roles con sus permisos por modulo
     @Get()
     @ApiOperation({ summary: 'Get all roles permissions', description: SWAGGER_AUTH_DESCRIPTION })
     @ApiResponse({ status: 200, description: 'Roles permissions obtained successfully' })
@@ -26,6 +27,7 @@ export class RolesController {
         return this.rolesService.findAll(user);
     }
 
+    // Creamos un nuevo rol con su matriz de permisos
     @Post()
     @ApiOperation({ summary: 'Create a role with its permissions matrix', description: SWAGGER_AUTH_DESCRIPTION })
     @ApiResponse({ status: 201, description: 'Role created successfully' })
@@ -40,6 +42,7 @@ export class RolesController {
         return this.rolesService.create(user, createRoleDto);
     }
 
+    // Obtenemos los modulos activos del tenant actual
     @Get('modulos')
     @ApiOperation({ summary: 'Get active modules of the authenticated tenant', description: SWAGGER_AUTH_DESCRIPTION })
     @ApiResponse({ status: 200, description: 'Modules obtained successfully' })
@@ -50,6 +53,7 @@ export class RolesController {
         return this.rolesService.findModulos(user);
     }
 
+    // Obtenemos la matriz de permisos de un role por su id
     @Get(':id')
     @ApiOperation({ summary: 'Get a role by id', description: SWAGGER_AUTH_DESCRIPTION })
     @ApiResponse({ status: 200, description: 'Role obtained successfully' })
@@ -63,6 +67,7 @@ export class RolesController {
         return this.rolesService.findOne(user, id);
     }
 
+    // Actualizamos la matriz de permisos de un rol por su id
     @Put(':id')
     @ApiOperation({ summary: 'Update a role and its permissions', description: SWAGGER_AUTH_DESCRIPTION })
     @ApiResponse({ status: 200, description: 'Role and permissions updated successfully' })
