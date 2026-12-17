@@ -367,13 +367,14 @@ export class DigitalFilesService {
     return await this.getExpediente(companyId, employeeId, pseudoUser);
   }
 
-
   async validateReEntryEligibility(
     companyId: number,
     employeeId: number,
     user: ActiveUserDto,
   ) {
-    if (!user.idTenant) throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
+    if (!user.idTenant) {
+      throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
+    }
 
     const empleado = await this.prisma.empleados.findFirst({
       where: {
@@ -387,13 +388,16 @@ export class DigitalFilesService {
         nombre: true,
         primerApellido: true,
         segundoApellido: true,
+        fechaIngreso: true,
         activo: true,
         idEmpresa: true,
         idTenant: true,
       },
     });
 
-    if (!empleado) throw new NotFoundException('Empleado no encontrado en la empresa.');
+    if (!empleado) {
+      throw new NotFoundException('Empleado no encontrado en la empresa.');
+    }
 
     const nombreCompleto = [
       empleado.nombre,
@@ -412,6 +416,8 @@ export class DigitalFilesService {
         requiresManualDecision: false,
         statusCode: 'EMPLOYEE_ACTIVE',
         message: 'El empleado se encuentra activo actualmente; no es posible registrar un reingreso.',
+        fechaIngresoActual: null,
+        antiguedadActual: null,
         esCandidatoRecontratacion: null,
         comentarioRecontratacion: null,
         monthsSinceTermination: null,
@@ -419,6 +425,9 @@ export class DigitalFilesService {
         enforceRehireCandidate: null,
       };
     }
+
+    // Cálculo de antigüedad acumulada con base en su fechaIngreso actual
+    const antiguedadActual = this.calcularAntiguedadDesdeFechaIngreso(empleado.fechaIngreso);
 
     // 2. Obtener configuración de expedientes digitales para la empresa
     const config = await this.digitalFilesConfigService.getConfiguracionExpedientesDigitales(
@@ -455,17 +464,19 @@ export class DigitalFilesService {
       },
     });
 
-    const detalleBaja = ultimoMovimientoBaja ? await this.prisma.detalleBajasPersonal.findUnique({
-      where: {
-        idMovimiento: ultimoMovimientoBaja.idMovimiento,
-      },
-      select: {
-        idDetalleBaja: true,
-        esCandidatoRecontratacion: true,
-        comentarioRecontratacion: true,
-        fechaRegistro: true,
-      },
-    }) : null;
+    const detalleBaja = ultimoMovimientoBaja
+      ? await this.prisma.detalleBajasPersonal.findUnique({
+        where: {
+          idMovimiento: ultimoMovimientoBaja.idMovimiento,
+        },
+        select: {
+          idDetalleBaja: true,
+          esCandidatoRecontratacion: true,
+          comentarioRecontratacion: true,
+          fechaRegistro: true,
+        },
+      })
+      : null;
 
     // 4. Si no existe registro de proceso de baja, permitir decisión manual informada en el front
     if (!ultimoMovimientoBaja || !detalleBaja) {
@@ -478,6 +489,8 @@ export class DigitalFilesService {
         requiresManualDecision: true,
         statusCode: 'NO_TERMINATION_PROCESS',
         message: 'Este empleado está inactivo, pero no cuenta con un proceso de baja registrado en el sistema. La decisión de reingresarlo queda bajo tu criterio.',
+        fechaIngresoActual: this.formatDateOnlyUtc(empleado.fechaIngreso),
+        antiguedadActual,
         esCandidatoRecontratacion: null,
         comentarioRecontratacion: null,
         monthsSinceTermination: null,
@@ -510,6 +523,8 @@ export class DigitalFilesService {
           } y se requieren al menos ${minMonthsRequired} ${minMonthsRequired === 1 ? 'mes' : 'meses'
           } para recontratarlo (faltan ${mesesRestantes} ${mesesRestantes === 1 ? 'mes' : 'meses'
           }).`,
+        fechaIngresoActual: null,
+        antiguedadActual: null,
         terminationDate: fechaBaja,
         esCandidatoRecontratacion: detalleBaja.esCandidatoRecontratacion,
         comentarioRecontratacion: comentario,
@@ -530,6 +545,8 @@ export class DigitalFilesService {
         requiresManualDecision: false,
         statusCode: 'NOT_REHIRE_CANDIDATE',
         message: 'De acuerdo con la configuración de expedientes digitales, no es posible recontratar a un colaborador que no está marcado como candidato a recontratación.',
+        fechaIngresoActual: null,
+        antiguedadActual: null,
         terminationDate: fechaBaja,
         esCandidatoRecontratacion: detalleBaja.esCandidatoRecontratacion,
         comentarioRecontratacion: comentario,
@@ -539,7 +556,7 @@ export class DigitalFilesService {
       };
     }
 
-    // 7. Elegible para reingreso (con datos informativos de baja/candidatura)
+    // 7. Elegible para reingreso (con datos informativos de baja/candidatura y fecha de ingreso actual)
     return {
       employeeId: empleado.idEmpleado,
       nombreCompleto,
@@ -551,12 +568,59 @@ export class DigitalFilesService {
       message: !esCandidato
         ? 'El empleado no está marcado como candidato a recontratación, pero la configuración actual permite reingresarlo de forma informativa.'
         : 'El empleado cumple con los criterios configurados para su reingreso.',
+      fechaIngresoActual: this.formatDateOnlyUtc(empleado.fechaIngreso),
+      antiguedadActual,
       terminationDate: fechaBaja,
       esCandidatoRecontratacion: detalleBaja.esCandidatoRecontratacion,
       comentarioRecontratacion: comentario,
       monthsSinceTermination,
       minMonthsRequired,
       enforceRehireCandidate,
+    };
+  }
+
+  private calcularAntiguedadDesdeFechaIngreso(fechaIngreso: Date | null | undefined) {
+    if (!fechaIngreso) {
+      return null;
+    }
+
+    const inicio = new Date(fechaIngreso);
+    const hoy = new Date();
+
+    if (Number.isNaN(inicio.getTime()) || inicio > hoy) {
+      return {
+        anios: 0,
+        meses: 0,
+        mesesTotales: 0,
+        texto: 'Sin antigüedad registrada',
+      };
+    }
+
+    let mesesTotales =
+      (hoy.getFullYear() - inicio.getFullYear()) * 12 +
+      (hoy.getMonth() - inicio.getMonth());
+
+    if (hoy.getDate() < inicio.getDate()) {
+      mesesTotales -= 1;
+    }
+
+    mesesTotales = Math.max(0, mesesTotales);
+    const anios = Math.floor(mesesTotales / 12);
+    const meses = mesesTotales % 12;
+
+    const partes: string[] = [];
+    if (anios > 0) {
+      partes.push(`${anios} ${anios === 1 ? 'año' : 'años'}`);
+    }
+    if (meses > 0 || partes.length === 0) {
+      partes.push(`${meses} ${meses === 1 ? 'mes' : 'meses'}`);
+    }
+
+    return {
+      anios,
+      meses,
+      mesesTotales,
+      texto: partes.join(' y '),
     };
   }
 
@@ -1505,13 +1569,33 @@ export class DigitalFilesService {
     return this.processEmployeeDocuments(employeeId, empleadoData, documentoMap, idCampania, files, 'candidato', empleado.idTenant);
   }
 
+  private getTodayDateOnlyString(): string {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  private formatDateOnlyUtc(date: Date | string | null | undefined): string | null {
+    if (!date) return null;
+    const parsed = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(parsed.getTime())) return null;
+    const year = parsed.getUTCFullYear();
+    const month = String(parsed.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(parsed.getUTCDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
   async processReEntry(
     companyId: number,
     employeeId: number,
     dto: ProcessReEntryDto,
     user: ActiveUserDto,
   ) {
-    if (!user.idTenant) throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
+    if (!user.idTenant) {
+      throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
+    }
 
     // 1. Validar elegibilidad con las mismas reglas de configuración y baja
     const eligibility = await this.validateReEntryEligibility(
@@ -1520,7 +1604,9 @@ export class DigitalFilesService {
       user,
     );
 
-    if (!eligibility.allowed) throw new BadRequestException(eligibility.message);
+    if (!eligibility.allowed) {
+      throw new BadRequestException(eligibility.message);
+    }
 
     if (eligibility.requiresManualDecision && !dto.confirmManualDecision) {
       throw new BadRequestException(
@@ -1528,17 +1614,29 @@ export class DigitalFilesService {
       );
     }
 
-    // 2. Normalizar nueva fecha de ingreso (DATE)
-    const nuevaFechaIngreso = this.parseDateOnlyUtc(dto.fechaIngreso);
+    // 2. Resolver fechaIngreso (mantener actual si keepCurrentHireDate y existe, o usar la enviada)
+    const fechaIngresoActualStr = this.formatDateOnlyUtc(eligibility.fechaIngresoActual);
+    const keepCurrent = Boolean(dto.keepCurrentHireDate && fechaIngresoActualStr);
 
-    // 3. Reactivar empleado y actualizar fechaIngreso
+    const fechaIngresoFinalStr = keepCurrent
+      ? fechaIngresoActualStr!
+      : dto.fechaIngreso.slice(0, 10);
+
+    const fechaIngresoDate = this.parseDateOnlyUtc(fechaIngresoFinalStr);
+
+    // 3. Fecha de reingreso = fecha actual en que se ejecuta la petición (solo año-mes-día)
+    const fechaReingresoStr = this.getTodayDateOnlyString();
+    const fechaReingresoDate = this.parseDateOnlyUtc(fechaReingresoStr);
+
+    // 4. Reactivar empleado y actualizar fechaIngreso + fechaReingreso
     const empleadoActualizado = await this.prisma.empleados.update({
       where: {
         idEmpleado: employeeId,
       },
       data: {
         activo: true,
-        fechaIngreso: nuevaFechaIngreso,
+        fechaIngreso: fechaIngresoDate,
+        fechaReingreso: fechaReingresoDate,
       },
       select: {
         idEmpleado: true,
@@ -1547,6 +1645,7 @@ export class DigitalFilesService {
         primerApellido: true,
         segundoApellido: true,
         fechaIngreso: true,
+        fechaReingreso: true,
         activo: true,
         idEmpresa: true,
         idTenant: true,
@@ -1554,7 +1653,7 @@ export class DigitalFilesService {
     });
 
     this.logger.log(
-      `Reingreso procesado para empleado ${employeeId} en empresa ${companyId} (tenant ${user.idTenant}) con fechaIngreso ${dto.fechaIngreso}`,
+      `Reingreso procesado para empleado ${employeeId} en empresa ${companyId} (tenant ${user.idTenant}) con fechaIngreso ${fechaIngresoFinalStr} (keepCurrent=${keepCurrent}) y fechaReingreso ${fechaReingresoStr}`,
     );
 
     return {
@@ -1565,6 +1664,7 @@ export class DigitalFilesService {
       },
     };
   }
+
 
   // ─────────────────────────────────────────────────────────────
   // GET .../digital-files/:employeeId/status-history
