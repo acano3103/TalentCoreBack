@@ -9,6 +9,7 @@ import {
   Query,
   UseInterceptors,
   UploadedFiles,
+  Res,
 } from '@nestjs/common';
 import { InternalMovementsService } from './internal-movements.service';
 import { CreateInternalMovementDto } from './dto/create-internal-movement.dto';
@@ -21,6 +22,8 @@ import { GetInternalMovementRequestDetailDto } from './dto/get-internal-movement
 import { AnyFilesInterceptor } from '@nestjs/platform-express';
 import { CreateStaffReductionMovementDto } from './dto/create-staff-reduction-movement.dto';
 import { NotifyStaffReductionDocumentDto } from './dto/notify-staff-reduction-document.dto';
+import { ExcelExportService } from 'src/common/services/excel-export.service';
+import { Response } from 'express';
 
 @ApiTags('Internal Movements')
 @ApiBearerAuth()
@@ -28,7 +31,10 @@ import { NotifyStaffReductionDocumentDto } from './dto/notify-staff-reduction-do
 @Controller('companies/:companyId/internal-movements')
 export class InternalMovementsController {
 
-  constructor(private readonly internalMovementsService: InternalMovementsService) { }
+  constructor(
+    private readonly internalMovementsService: InternalMovementsService,
+    private readonly excelExportService: ExcelExportService,
+  ) { }
 
   // Obtiene todos los movimientos internos de la empresa
   @Get()
@@ -56,6 +62,42 @@ export class InternalMovementsController {
     @Query() query: GetInternalMovementRequestDetailDto,
   ) {
     return this.internalMovementsService.getInternalMovementRequestDetail(activeUser, companyId, query);
+  }
+
+  // Exporta los movimientos internos a Excel
+  @Get('export')
+  @ApiOperation({ summary: 'Export internal movements to Excel', description: 'Exports all internal movements of the company matching the filters (no pagination)' })
+  @ApiResponse({ status: 200, description: 'Excel file generated successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized. Invalid credentials.' })
+  async exportMovements(
+    @GetActiveUser() activeUser: ActiveUserDto,
+    @Param('companyId', ParseIntPipe) companyId: number,
+    @Res() res: Response,
+    @Query('search') search?: string,
+    @Query('estatus') estatus?: string,
+    @Query('status') status?: string,
+    @Query('tipoMovimientoId') tipoMovimientoId?: string,
+    @Query('tipo') tipo?: string,
+    @Query('areaId') areaId?: string,
+    @Query('siteId') siteId?: string,
+    @Query('positionId') positionId?: string,
+    @Query('fechaDesde') fechaDesde?: string,
+    @Query('fechaHasta') fechaHasta?: string,
+  ) {
+    const parsedTipoMovimientoId = tipoMovimientoId || tipo;
+    const buffer = await this.internalMovementsService.exportMovements(activeUser, companyId,
+      {
+        search,
+        estatus: estatus || status,
+        tipoMovimientoId: parsedTipoMovimientoId ? Number(parsedTipoMovimientoId) : undefined,
+        areaId: areaId ? Number(areaId) : undefined,
+        siteId: siteId ? Number(siteId) : undefined,
+        positionId: positionId ? Number(positionId) : undefined,
+        fechaDesde,
+        fechaHasta,
+      },
+    );
+    this.excelExportService.send(res, buffer, 'Movimientos_Internos');
   }
 
   // Crea una solicitud de movimiento interno.
