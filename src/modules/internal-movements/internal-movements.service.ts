@@ -24,6 +24,8 @@ import { MediaPathService } from 'src/common/services/media-path.service';
 import { NotifyStaffReductionDocumentDto } from './dto/notify-staff-reduction-document.dto';
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
+import { ExcelColumn, ExcelExportService } from 'src/common/services/excel-export.service';
+import { ExportInternalMovementsFilters } from './interfaces/internal-movements.interfaces';
 
 @Injectable()
 export class InternalMovementsService {
@@ -33,6 +35,7 @@ export class InternalMovementsService {
     private readonly approvalsService: ApprovalsService,
     private readonly notifications: NotificationDispatcher,
     private readonly configService: ConfigService,
+    private readonly excelExportService: ExcelExportService,
     @Optional() @Inject(EventEmitter2) private readonly eventos?: EventEmitter2,
   ) { }
 
@@ -1692,6 +1695,385 @@ export class InternalMovementsService {
     }
 
     return normalizado;
+  }
+
+  async exportMovements(
+    activeUser: ActiveUserDto,
+    companyId: number,
+    filters: ExportInternalMovementsFilters,
+  ): Promise<Buffer> {
+    if (!activeUser.idTenant) {
+      throw new BadRequestException('El usuario no tiene un tenant asignado.');
+    }
+
+    const andConditions: Prisma.MovimientosInternosWhereInput[] = [
+      {
+        idTenant: activeUser.idTenant,
+        idEmpresa: companyId,
+      },
+    ];
+
+    const estatusNormalizado = filters.estatus?.trim().toUpperCase();
+    if (
+      estatusNormalizado &&
+      ['PENDIENTE', 'APROBADA', 'RECHAZADA', 'CANCELADA'].includes(estatusNormalizado)
+    ) {
+      andConditions.push({ estatus: estatusNormalizado as any });
+    }
+
+    if (filters.tipoMovimientoId && Number.isFinite(filters.tipoMovimientoId)) {
+      andConditions.push({ idTipoMovimiento: filters.tipoMovimientoId });
+    }
+
+    const empleadoWhere: Prisma.EmpleadosWhereInput = {};
+    let tieneFiltroEmpleado = false;
+
+    if (filters.siteId && Number.isFinite(filters.siteId)) {
+      empleadoWhere.idSite = filters.siteId;
+      tieneFiltroEmpleado = true;
+    }
+
+    if (filters.positionId && Number.isFinite(filters.positionId)) {
+      empleadoWhere.idPuesto = filters.positionId;
+      tieneFiltroEmpleado = true;
+    }
+
+    if (filters.areaId && Number.isFinite(filters.areaId)) {
+      empleadoWhere.CatPuestos = { idArea: filters.areaId };
+      tieneFiltroEmpleado = true;
+    }
+
+    if (tieneFiltroEmpleado) {
+      andConditions.push({ Empleados: empleadoWhere });
+    }
+
+    const esFecha = (f?: string) => !!f && /^\d{4}-\d{2}-\d{2}$/.test(f);
+    if (esFecha(filters.fechaDesde) || esFecha(filters.fechaHasta)) {
+      andConditions.push({
+        fechaRegistro: {
+          ...(esFecha(filters.fechaDesde) && {
+            gte: new Date(`${filters.fechaDesde}T00:00:00.000Z`),
+          }),
+          ...(esFecha(filters.fechaHasta) && {
+            lte: new Date(`${filters.fechaHasta}T23:59:59.999Z`),
+          }),
+        },
+      });
+    }
+
+    if (filters.search?.trim()) {
+      const term = filters.search.trim();
+      andConditions.push({
+        OR: [
+          { motivo: { contains: term } },
+          { causaBaja: { contains: term } },
+          {
+            Empleados: {
+              OR: [
+                { numeroEmpleado: { contains: term } },
+                { nombre: { contains: term } },
+                { primerApellido: { contains: term } },
+                { segundoApellido: { contains: term } },
+                { correo: { contains: term } },
+              ],
+            },
+          },
+          {
+            CatTipoMovimiento: {
+              nombre: { contains: term },
+            },
+          },
+        ],
+      });
+    }
+
+    const movimientos = await this.prisma.movimientosInternos.findMany({
+      where: { AND: andConditions },
+      orderBy: { fechaRegistro: 'desc' },
+      include: {
+        Empleados: {
+          select: {
+            numeroEmpleado: true,
+            nombre: true,
+            primerApellido: true,
+            segundoApellido: true,
+            telefonoMovil: true,
+            telefonoLocal: true,
+            correo: true,
+          },
+        },
+        CatTipoMovimiento: {
+          select: {
+            nombre: true,
+          },
+        },
+        DetalleBajasPersonal: {
+          select: {
+            esCandidatoRecontratacion: true,
+            comentarioRecontratacion: true,
+          },
+        },
+      },
+    });
+
+    // Resolver nombres de puestos, áreas y ubicaciones (sites) anteriores/nuevos
+    const puestoIds = new Set<number>();
+    const areaIds = new Set<number>();
+    const siteIds = new Set<number>();
+
+    for (const m of movimientos) {
+      if (m.idPuestoAnterior) puestoIds.add(m.idPuestoAnterior);
+      if (m.idPuestoNuevo) puestoIds.add(m.idPuestoNuevo);
+      if (m.idAreaAnterior) areaIds.add(m.idAreaAnterior);
+      if (m.idAreaNueva) areaIds.add(m.idAreaNueva);
+      if (m.idSiteAnterior) siteIds.add(m.idSiteAnterior);
+      if (m.idSiteNuevo) siteIds.add(m.idSiteNuevo);
+    }
+
+    const [puestos, areas, sites] = await Promise.all([
+      puestoIds.size > 0
+        ? this.prisma.catPuestos.findMany({
+          where: { idPuesto: { in: Array.from(puestoIds) } },
+          select: { idPuesto: true, NombrePuesto: true },
+        })
+        : Promise.resolve([] as Array<{ idPuesto: number; NombrePuesto: string }>),
+      areaIds.size > 0
+        ? this.prisma.catAreas.findMany({
+          where: { idArea: { in: Array.from(areaIds) } },
+          select: { idArea: true, Descripcion: true },
+        })
+        : Promise.resolve([] as Array<{ idArea: number; Descripcion: string }>),
+      siteIds.size > 0
+        ? this.prisma.catSites.findMany({
+          where: { idSite: { in: Array.from(siteIds) } },
+          select: { idSite: true, Descripcion: true },
+        })
+        : Promise.resolve([] as Array<{ idSite: number; Descripcion: string | null }>),
+    ]);
+
+    const mapaPuestos = new Map<number, string>();
+    for (const p of puestos) {
+      mapaPuestos.set(p.idPuesto, p.NombrePuesto);
+    }
+
+    const mapaAreas = new Map<number, string>();
+    for (const a of areas) {
+      mapaAreas.set(a.idArea, a.Descripcion);
+    }
+
+    const mapaSites = new Map<number, string>();
+    for (const s of sites) {
+      mapaSites.set(s.idSite, s.Descripcion ?? '');
+    }
+
+    type MovimientoRow = (typeof movimientos)[number];
+
+    const formatFecha = (fecha: Date | string | null | undefined) => {
+      if (!fecha) return '';
+      const d = fecha instanceof Date ? fecha : new Date(fecha);
+      if (Number.isNaN(d.getTime())) return '';
+      const [anio, mes, dia] = d.toISOString().split('T')[0].split('-');
+      return `${dia}/${mes}/${anio}`;
+    };
+
+    const toNumber = (
+      val: Prisma.Decimal | number | string | null | undefined,
+    ): number | null => {
+      if (val === null || val === undefined) return null;
+      const num = Number(val);
+      return Number.isFinite(num) ? num : null;
+    };
+
+    const formatDiff = (anterior: number | null, nuevo: number | null) => {
+      if (anterior === null && nuevo === null) return '';
+      const diff = (nuevo ?? 0) - (anterior ?? 0);
+      return diff.toFixed(2);
+    };
+
+    const getDetalleBaja = (m: MovimientoRow) =>
+      Array.isArray(m.DetalleBajasPersonal)
+        ? m.DetalleBajasPersonal[0]
+        : m.DetalleBajasPersonal;
+
+    const columns: ExcelColumn<MovimientoRow>[] = [
+      {
+        header: 'No. Empleado',
+        key: 'numeroEmpleado',
+        width: 16,
+        value: (m) => m.Empleados?.numeroEmpleado ?? '',
+      },
+      {
+        header: 'Nombre Completo',
+        key: 'nombreCompleto',
+        width: 32,
+        value: (m) =>
+          [m.Empleados?.nombre, m.Empleados?.primerApellido, m.Empleados?.segundoApellido]
+            .filter(Boolean)
+            .join(' ')
+            .trim(),
+      },
+      {
+        header: 'Teléfono',
+        key: 'telefono',
+        width: 18,
+        value: (m) => m.Empleados?.telefonoMovil || m.Empleados?.telefonoLocal || '',
+      },
+      {
+        header: 'Correo Electrónico',
+        key: 'correo',
+        width: 30,
+        value: (m) => m.Empleados?.correo ?? '',
+      },
+      {
+        header: 'Tipo de Movimiento',
+        key: 'tipoMovimiento',
+        width: 24,
+        value: (m) => m.CatTipoMovimiento?.nombre ?? '',
+      },
+      {
+        header: 'Estatus',
+        key: 'estatus',
+        width: 15,
+        value: (m) => m.estatus,
+      },
+      {
+        header: 'Motivo',
+        key: 'motivo',
+        width: 36,
+        value: (m) => m.motivo ?? '',
+      },
+      {
+        header: 'Causa de Baja',
+        key: 'causaBaja',
+        width: 30,
+        value: (m) => m.causaBaja ?? '',
+      },
+      {
+        header: 'Puesto Anterior',
+        key: 'puestoAnterior',
+        width: 26,
+        value: (m) => (m.idPuestoAnterior ? mapaPuestos.get(m.idPuestoAnterior) ?? '' : ''),
+      },
+      {
+        header: 'Nuevo Puesto',
+        key: 'puestoNuevo',
+        width: 26,
+        value: (m) => (m.idPuestoNuevo ? mapaPuestos.get(m.idPuestoNuevo) ?? '' : ''),
+      },
+      {
+        header: 'Área Anterior',
+        key: 'areaAnterior',
+        width: 24,
+        value: (m) => (m.idAreaAnterior ? mapaAreas.get(m.idAreaAnterior) ?? '' : ''),
+      },
+      {
+        header: 'Nueva Área',
+        key: 'areaNueva',
+        width: 24,
+        value: (m) => (m.idAreaNueva ? mapaAreas.get(m.idAreaNueva) ?? '' : ''),
+      },
+      {
+        header: 'Ubicación Anterior',
+        key: 'ubicacionAnterior',
+        width: 26,
+        value: (m) => (m.idSiteAnterior ? mapaSites.get(m.idSiteAnterior) ?? '' : ''),
+      },
+      {
+        header: 'Nueva Ubicación',
+        key: 'ubicacionNueva',
+        width: 26,
+        value: (m) => (m.idSiteNuevo ? mapaSites.get(m.idSiteNuevo) ?? '' : ''),
+      },
+      {
+        header: 'Salario Bruto Anterior',
+        key: 'salarioBrutoAnterior',
+        width: 20,
+        value: (m) => {
+          const v = toNumber(m.salarioBrutoAnterior);
+          return v === null ? '' : v.toFixed(2);
+        },
+      },
+      {
+        header: 'Salario Bruto Nuevo',
+        key: 'salarioBrutoNuevo',
+        width: 20,
+        value: (m) => {
+          const v = toNumber(m.salarioBrutoNuevo);
+          return v === null ? '' : v.toFixed(2);
+        },
+      },
+      {
+        header: 'Diferencia Salario Bruto',
+        key: 'diferenciaBruto',
+        width: 22,
+        value: (m) =>
+          formatDiff(toNumber(m.salarioBrutoAnterior), toNumber(m.salarioBrutoNuevo)),
+      },
+      {
+        header: 'Salario Neto Anterior',
+        key: 'salarioNetoAnterior',
+        width: 20,
+        value: (m) => {
+          const v = toNumber(m.salarioNetoAnterior);
+          return v === null ? '' : v.toFixed(2);
+        },
+      },
+      {
+        header: 'Salario Neto Nuevo',
+        key: 'salarioNetoNuevo',
+        width: 20,
+        value: (m) => {
+          const v = toNumber(m.salarioNetoNuevo);
+          return v === null ? '' : v.toFixed(2);
+        },
+      },
+      {
+        header: 'Diferencia Salario Neto',
+        key: 'diferenciaNeto',
+        width: 22,
+        value: (m) =>
+          formatDiff(toNumber(m.salarioNetoAnterior), toNumber(m.salarioNetoNuevo)),
+      },
+      {
+        header: 'Candidato a Recontratación',
+        key: 'esCandidatoRecontratacion',
+        width: 24,
+        value: (m) => {
+          const detalle = getDetalleBaja(m);
+          if (
+            detalle?.esCandidatoRecontratacion === null ||
+            detalle?.esCandidatoRecontratacion === undefined
+          ) {
+            return '';
+          }
+          return detalle.esCandidatoRecontratacion ? 'Sí' : 'No';
+        },
+      },
+      {
+        header: 'Comentario Recontratación',
+        key: 'comentarioRecontratacion',
+        width: 34,
+        value: (m) => getDetalleBaja(m)?.comentarioRecontratacion ?? '',
+      },
+      {
+        header: 'Fecha de Movimiento',
+        key: 'fechaMovimiento',
+        width: 20,
+        value: (m) => formatFecha(m.fechaEfectiva ?? m.fechaRegistro),
+      },
+      {
+        header: 'Fecha de Registro',
+        key: 'fechaRegistro',
+        width: 20,
+        value: (m) => formatFecha(m.fechaRegistro),
+      },
+    ];
+
+    return this.excelExportService.generate({
+      sheetName: 'Movimientos Internos',
+      columns,
+      rows: movimientos,
+    });
   }
 
 }

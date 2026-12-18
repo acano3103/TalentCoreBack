@@ -36,7 +36,7 @@ export class CompaniesController {
         return this.companiesService.findAll(pageNumber, search, limitNumber, activeUser);
     }
 
-    
+    // Exportar las empresas a excel
     @Get('export')
     @ApiOperation({ summary: 'Export companies to Excel', description: 'Exports all companies of the tenant matching the filters (no pagination)' })
     @ApiResponse({ status: 200, description: 'Excel file generated successfully' })
@@ -65,8 +65,6 @@ export class CompaniesController {
         return this.companiesService.findOne(id, activeUser);
     }
 
-   
-
     // Descarga una plantilla para crear empresas masivamente
     @Get('bulk/template')
     @ApiOperation({ summary: 'Download bulk upload Excel template for companies', description: 'Generates and streams an Excel template with corporate and address fields for bulk company creation' })
@@ -84,8 +82,6 @@ export class CompaniesController {
         });
         res.send(buffer);
     }
-
-     
 
     // Crea una nueva empresa en un tenant especifico
     @Post()
