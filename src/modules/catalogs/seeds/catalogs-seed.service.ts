@@ -108,6 +108,13 @@ export class CatalogsSeedService implements OnModuleInit {
             { id: 17, code: 'STAFF_REDUCTION_DOCUMENT_SIGN', description: 'Notificación con token para firmar documento de baja', activo: true },
             { id: 18, code: 'RECRUITMENT_DOCUMENT_SIGN', description: 'Notificación con token para firmar una carta oferta', activo: true },
             { id: 19, code: 'RECRUITMENT_DOCUMENT_READ', description: 'Notificación para leer una carta oferta', activo: true },
+            { id: 20, code: 'USER_CREATED', description: 'Notificación para enviar al usuario sus credenciales de acceso.', activo: true },
+            { id: 21, code: 'COMUNICADO', description: 'Comunicados de la plataforma', activo: true },
+            { id: 22, code: 'AVISO', description: 'Avisos de la plataforma', activo: true },
+            { id: 23, code: 'RECORDATORIO', description: 'Recordatorios de la plataforma', activo: true },
+            { id: 24, code: 'APROBACION', description: 'Aprobación de la plataforma', activo: true },
+            { id: 25, code: 'CELEBRACION', description: 'Celebración de la plataforma', activo: true },
+            { id: 26, code: 'SISTEMA', description: 'Notificación del sistema', activo: true },
         ]
 
         for (const notificationType of notificationsTypes) {
@@ -212,11 +219,21 @@ export class CatalogsSeedService implements OnModuleInit {
             { id: 70, notification_type_id: 18, channel_id: 2, enabled: false }, // WhatsApp
             { id: 71, notification_type_id: 18, channel_id: 3, enabled: false }, // SMS
             { id: 72, notification_type_id: 18, channel_id: 4, enabled: false }, // Sockets
-            // --- 17. RECRUITMENT_DOCUMENT_READ (Lectura de carta oferta ) ---
+            // --- 19. RECRUITMENT_DOCUMENT_READ (Lectura de carta oferta ) ---
             { id: 73, notification_type_id: 19, channel_id: 1, enabled: true }, // Email
             { id: 74, notification_type_id: 19, channel_id: 2, enabled: false }, // WhatsApp
             { id: 75, notification_type_id: 19, channel_id: 3, enabled: false }, // SMS
             { id: 76, notification_type_id: 19, channel_id: 4, enabled: false }, // Sockets
+            // --- 20. USER_CREATED (Credenciales de acceso ) ---
+            { id: 77, notification_type_id: 20, channel_id: 1, enabled: true }, // Email
+            { id: 78, notification_type_id: 20, channel_id: 2, enabled: false }, // WhatsApp
+            { id: 79, notification_type_id: 20, channel_id: 3, enabled: false }, // SMS
+            { id: 80, notification_type_id: 20, channel_id: 4, enabled: false }, // Sockets
+            // --- 21. DOCUMENT_EXPIRING (Documentos proximos a vencer ) ---
+            { id: 81, notification_type_id: 21, channel_id: 1, enabled: true }, // Email
+            { id: 82, notification_type_id: 21, channel_id: 2, enabled: false }, // WhatsApp
+            { id: 83, notification_type_id: 21, channel_id: 3, enabled: false }, // SMS
+            { id: 84, notification_type_id: 21, channel_id: 4, enabled: false }, // Sockets
         ];
 
         for (const tc of typeChannels) {

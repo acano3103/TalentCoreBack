@@ -1,0 +1,89 @@
+<div style="background-color:#f4f6f9;padding:40px 15px;font-family:'Segoe UI',Arial,sans-serif;color:#333;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:auto;background-color:#ffffff;border-radius:18px;overflow:hidden;
+           box-shadow:0 12px 32px rgba(0,0,0,0.06);">
+
+        <!-- Logo -->
+        <tr>
+            <td style="background-color:#ffffff;text-align:center;padding:40px 30px 20px;">
+                <img src="{{ logoUrl }}" alt="DataVoice Talent Core" style="max-width:200px;display:block;margin:auto;">
+            </td>
+        </tr>
+
+        <!-- Contenido -->
+        <tr>
+            <td style="padding:40px 25px 50px; background-color:#ffffff;">
+
+                <p style="font-size:18px; margin-bottom:8px;">
+                    Hola <strong style="color:#005b81;">{{nombre}}</strong> 👋
+                </p>
+
+                <p style="font-size:16px; line-height:1.6; margin-bottom:25px;">
+                    ¡Bienvenido a <strong>TalentCore</strong>! Se ha creado tu cuenta en la plataforma. A continuación
+                    encontrarás tus credenciales de acceso:
+                </p>
+
+                <div style="background-color:#f8fbfd; border-left:5px solid #00a8e8; border-radius:12px; padding:25px;">
+
+                    <h3 style="color:#005b81; text-align:center; margin-top:0;">🔐 Tus datos de acceso</h3>
+
+                    <p style="font-size:15px; margin:12px 0;">
+                        <strong>👤 Usuario:</strong>
+                        <span
+                            style="display:inline-block; background-color:#e6f4fa; color:#005b81; padding:4px 10px; border-radius:6px; font-family:monospace; font-size:14px;">
+                            {{usuario}}
+                        </span>
+                    </p>
+
+                    <p style="font-size:15px; margin:12px 0;">
+                        <strong>🔑 Contraseña temporal:</strong>
+                        <span
+                            style="display:inline-block; background-color:#e6f4fa; color:#005b81; padding:4px 10px; border-radius:6px; font-family:monospace; font-size:14px;">
+                            {{password}}
+                        </span>
+                    </p>
+
+                    {{#if loginUrl}}
+                    <div style="margin-top:25px; text-align:center;">
+                        <a href="{{loginUrl}}" target="_blank" rel="noopener noreferrer"
+                            style="display:inline-block; background-color:#005b81; color:#ffffff; text-decoration:none; font-size:15px; font-weight:600; padding:12px 28px; border-radius:24px;">
+                            🚀 Ingresar a la plataforma
+                        </a>
+                        <p style="font-size:12px; color:#64748b; margin-top:12px; word-break:break-all;">
+                            O copia y pega este enlace en tu navegador:<br>
+                            <a href="{{loginUrl}}" target="_blank" rel="noopener noreferrer" style="color:#005b81;">
+                                {{loginUrl}}
+                            </a>
+                        </p>
+                    </div>
+                    {{/if}}
+
+                    <div
+                        style="margin-top:20px; padding:12px 15px; background-color:#fff8e6; border:1px solid #fde68a; border-radius:8px; font-size:13px; color:#92400e;">
+                        <strong>Nota de seguridad:</strong> Por tu protección, te recomendamos cambiar tu contraseña la
+                        primera vez que inicies sesión y no compartir estos datos con nadie.
+                    </div>
+
+                </div>
+
+                <div style="margin-top:30px; text-align:center;">
+                    <p style="font-size:14px; color:#555; margin-bottom:6px;">
+                        Si tienes algún problema para acceder, contacta al área de soporte o Recursos Humanos.
+                    </p>
+                    <p style="color:#005b81; font-weight:bold; margin-top:12px;">Equipo TalentCore</p>
+                </div>
+
+            </td>
+        </tr>
+
+        <!-- Footer -->
+        <tr>
+            <td style="background-color:#005578;text-align:center;padding:20px;">
+                <p style="margin:0;font-size:13px;color:#ffffff;">
+                    © 2026 <strong>TalentCore</strong> — Todos los derechos reservados.<br>
+                    <span style="opacity:0.8;">Talent Core</span>
+                </p>
+            </td>
+        </tr>
+
+    </table>
+</div>

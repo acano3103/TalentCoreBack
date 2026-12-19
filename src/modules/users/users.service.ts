@@ -1,4 +1,4 @@
-import { Injectable, ConflictException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, ConflictException, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { DjangoPasswordHasher } from 'src/common/utils/django-password.util';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -8,10 +8,16 @@ import { UsersQueries } from './queries/users.queries';
 import { randomUUID } from 'crypto';
 import { ActiveUserDto } from '../auth/dto/active-user.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { NotificationDispatcher } from '../notifications/notification.dispatcher';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationDispatcher,
+  ) { }
+
+  private readonly logger = new Logger(UsersService.name);
 
   async getUserBasicInfo(userID: number) {
     return await this.prisma.auth_user.findUnique({
@@ -248,6 +254,33 @@ export class UsersService {
 
     // Retornar el usuario recién estructurado
     const created = await this.findOne(newUserId);
+
+    // Construir URL de login evitando dobles slashes (ej. http://localhost:3001/talentcore/login)
+    const rawFrontUrl = (process.env.FRONT_URL || '').replace(/\/+$/, '');
+    const loginUrl = rawFrontUrl ? `${rawFrontUrl}/login` : undefined;
+
+    // Envío de Notificaciones asíncronas externas a la DB
+    try {
+      await this.notifications.notify({
+        userUuid: created?.uuid ?? undefined,
+        notificationTypeCode: 'USER_CREATED',
+        to: dto.email,
+        phone: dto.phone,
+        subject: 'Bienvenido a TalentCore — Tus credenciales de acceso',
+        context: {
+          nombre: `${dto.first_name} ${dto.last_name}`.trim(),
+          usuario: dto.username,
+          password: dto.password, // texto plano antes de hashear (el que entra en auth_user ya va hasheado)
+          loginUrl,
+        },
+      });
+    } catch (error) {
+      this.logger.error(
+        `Usuario ${dto.username} creado (ID ${newUserId}), pero falló el envío de credenciales: ${error instanceof Error ? error.message : error
+        }`,
+      );
+    }
+
     return created!;
   }
 
