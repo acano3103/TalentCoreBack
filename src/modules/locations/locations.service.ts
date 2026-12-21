@@ -14,43 +14,71 @@ import { CatSites_TipoAsistencia, Prisma } from 'generated/prisma/client';
 import { ExcelColumn, ExcelExportService } from 'src/common/services/excel-export.service';
 import { getCanalLabel } from 'src/constants/attendance.constants';
 import { GoogleGeocodingResponse } from './interfaces/locations.interface';
+import { GoogleMapsService } from 'src/common/services/google-maps/google-maps.service';
 
 
 @Injectable()
 export class LocationsService {
     private readonly logger = new Logger(LocationsService.name);
 
-    constructor(private prismaService: PrismaService, private excelExportService: ExcelExportService) { }
+    constructor(
+        private prismaService: PrismaService,
+        private excelExportService: ExcelExportService,
+        private readonly googleMapsService: GoogleMapsService,
+    ) { }
 
     /**
- * Where común de ubicaciones (empresa, tenant, unidad operativa y búsqueda).
- * Lo usan la tabla paginada y la exportación, para que ambas filtren igual.
- */
+      * Where común de ubicaciones (empresa, tenant, unidad operativa, registro patronal, estatus y búsqueda).
+      * Lo usan la tabla paginada y la exportación, para que ambas filtren igual.
+      */
     private buildLocationsWhere(
         companyId: number,
         user: ActiveUserDto,
         query?: string,
         operatingUnitId?: number | string | null,
+        patronalRecordId?: number | string | null,
+        status?: string | null,
     ): Prisma.CatSitesWhereInput {
+        const normalizedStatus = status?.trim().toUpperCase();
+        let activoFilter: boolean | undefined;
+
+        if (normalizedStatus === 'ACTIVOS' || normalizedStatus === 'ACTIVE' || normalizedStatus === '1' || normalizedStatus === 'TRUE') {
+            activoFilter = true;
+        } else if (normalizedStatus === 'INACTIVOS' || normalizedStatus === 'INACTIVE' || normalizedStatus === '0' || normalizedStatus === 'FALSE') {
+            activoFilter = false;
+        }
+
+        const parsedUnitId = operatingUnitId !== null && operatingUnitId !== undefined && operatingUnitId !== ''
+            ? Number(operatingUnitId)
+            : NaN;
+
+        const parsedPatronalId = patronalRecordId !== null && patronalRecordId !== undefined && patronalRecordId !== ''
+            ? Number(patronalRecordId)
+            : NaN;
+
         const where: Prisma.CatSitesWhereInput = {
             idEmpresa: Number(companyId),
             idTenant: user.idTenant as number,
-            ...(operatingUnitId ? { idUnidadOperativa: Number(operatingUnitId) } : {}),
+            ...(Number.isFinite(parsedUnitId) && parsedUnitId > 0 ? { idUnidadOperativa: parsedUnitId } : {}),
+            ...(Number.isFinite(parsedPatronalId) && parsedPatronalId > 0 ? { idRegistroPatronal: parsedPatronalId } : {}),
+            ...(activoFilter !== undefined ? { Activo: activoFilter } : {}),
         };
 
-        if (query) {
+        if (query && query.trim()) {
+            const q = query.trim();
             where.OR = [
-                { Descripcion: { contains: query } },
-                { Estado: { contains: query } },
-                { MunicipioDelegacion: { contains: query } },
-                { Colonia: { contains: query } },
-                { Calle: { contains: query } },
-                { CodigoPostal: { contains: query } },
+                { Descripcion: { contains: q } },
+                { Estado: { contains: q } },
+                { MunicipioDelegacion: { contains: q } },
+                { Colonia: { contains: q } },
+                { Calle: { contains: q } },
+                { CodigoPostal: { contains: q } },
             ];
         }
 
         return where;
     }
+
     // Obtiene todas las ubicaciones de una empresa
     async findAll(
         companyId: number,
@@ -58,7 +86,9 @@ export class LocationsService {
         query: string,
         limit: number,
         user: ActiveUserDto,
-        operatingUnitId?: number | null
+        operatingUnitId?: number | null,
+        patronalRecordId?: number | null,
+        status?: string | null,
     ) {
         if (!user.idTenant) {
             throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
@@ -68,18 +98,14 @@ export class LocationsService {
         const limitNumber = Math.max(1, Number(limit) || 10);
         const skip = (pageNumber - 1) * limitNumber;
 
-        const whereCondition = this.buildLocationsWhere(companyId, user, query, operatingUnitId);
-
-        if (query) {
-            whereCondition.OR = [
-                { Descripcion: { contains: query } },
-                { Estado: { contains: query } },
-                { MunicipioDelegacion: { contains: query } },
-                { Colonia: { contains: query } },
-                { Calle: { contains: query } },
-                { CodigoPostal: { contains: query } },
-            ];
-        }
+        const whereCondition = this.buildLocationsWhere(
+            companyId,
+            user,
+            query,
+            operatingUnitId,
+            patronalRecordId,
+            status,
+        );
 
         const [sites, total] = await Promise.all([
             this.prismaService.catSites.findMany({
@@ -91,7 +117,9 @@ export class LocationsService {
             this.prismaService.catSites.count({ where: whereCondition }),
         ]);
 
-        if ((!sites || sites.length === 0) && pageNumber === 1 && !query && !operatingUnitId) {
+        const hasFilters = Boolean(query || operatingUnitId || patronalRecordId || status);
+
+        if ((!sites || sites.length === 0) && pageNumber === 1 && !hasFilters) {
             return {
                 locations: [],
                 total: 0,
@@ -100,14 +128,41 @@ export class LocationsService {
             };
         }
 
+        const siteIds = sites.map((site) => site.idSite);
+
+        const activeCounts = siteIds.length
+            ? await this.prismaService.empleados.groupBy({
+                by: ['idSite'],
+                where: {
+                    idSite: { in: siteIds },
+                    idTenant: user.idTenant,
+                    idEmpresa: companyId,
+                    activo: true,
+                },
+                _count: {
+                    _all: true,
+                },
+            })
+            : [];
+
+        const countBySite = new Map<number, number>(
+            activeCounts
+                .filter((row) => row.idSite !== null)
+                .map((row) => [row.idSite as number, row._count._all]),
+        );
+
+        const locations = sites.map((site) => ({
+            ...site,
+            activeEmployeesCount: countBySite.get(site.idSite) ?? 0,
+        }));
+
         return {
-            locations: sites,
+            locations,
             total,
             currentPage: pageNumber,
             totalPages: Math.ceil(total / limitNumber) || 1,
         };
     }
-
 
     // Exporta a Excel TODAS las ubicaciones que cumplan los filtros (sin paginar)
     async exportLocations(
@@ -1039,7 +1094,7 @@ export class LocationsService {
             let coordenadas: any = null;
 
             try {
-                coordenadas = await this.geocodeAddress(
+                coordenadas = await this.googleMapsService.geocodeAddress(
                     calle,
                     noExt,
                     noInt,
@@ -1193,6 +1248,125 @@ export class LocationsService {
         }));
     }
 
+    // Obtiene todos los empleados asignados a una ubicación (site) específica
+    async getLocationEmployees(
+        companyId: number,
+        locationId: number,
+        user: ActiveUserDto,
+        search?: string,
+        status?: string,
+    ) {
+        if (!user.idTenant) {
+            throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
+        }
+
+        // Validar que el site exista y pertenezca a la empresa y tenant
+        const site = await this.prismaService.catSites.findFirst({
+            where: {
+                idSite: locationId,
+                idEmpresa: companyId,
+                idTenant: user.idTenant,
+            },
+            select: {
+                idSite: true,
+                Descripcion: true,
+                Activo: true,
+            },
+        });
+
+        if (!site) {
+            throw new NotFoundException(`No se encontró la ubicación con ID ${locationId}.`);
+        }
+
+        const normalizedStatus = status?.trim().toUpperCase();
+        let activoFilter: boolean | undefined;
+
+        if (
+            normalizedStatus === 'ACTIVOS' ||
+            normalizedStatus === 'ACTIVE' ||
+            normalizedStatus === '1' ||
+            normalizedStatus === 'TRUE'
+        ) {
+            activoFilter = true;
+        } else if (
+            normalizedStatus === 'INACTIVOS' ||
+            normalizedStatus === 'INACTIVE' ||
+            normalizedStatus === '0' ||
+            normalizedStatus === 'FALSE'
+        ) {
+            activoFilter = false;
+        }
+
+        const where: Prisma.EmpleadosWhereInput = {
+            idSite: locationId,
+            idEmpresa: companyId,
+            idTenant: user.idTenant,
+            ...(activoFilter !== undefined ? { activo: activoFilter } : {}),
+        };
+
+        if (search && search.trim() !== '') {
+            const term = search.trim();
+            where.OR = [
+                { numeroEmpleado: { contains: term } },
+                { nombre: { contains: term } },
+                { primerApellido: { contains: term } },
+                { segundoApellido: { contains: term } },
+                { correo: { contains: term } },
+            ];
+        }
+
+        const employees = await this.prismaService.empleados.findMany({
+            where,
+            orderBy: [
+                { primerApellido: 'asc' },
+                { segundoApellido: 'asc' },
+                { nombre: 'asc' },
+            ],
+            select: {
+                idEmpleado: true,
+                numeroEmpleado: true,
+                nombre: true,
+                primerApellido: true,
+                segundoApellido: true,
+                correo: true,
+                telefonoMovil: true,
+                idPuesto: true,
+                idUsuario: true,
+                fechaIngreso: true,
+                activo: true,
+                CatPuestos: {
+                    select: {
+                        idPuesto: true,
+                        NombrePuesto: true,
+                    },
+                },
+            },
+        });
+
+        return {
+            site,
+            total: employees.length,
+            employees: employees.map((emp) => ({
+                idEmpleado: emp.idEmpleado,
+                numeroEmpleado: emp.numeroEmpleado,
+                nombreCompleto: [emp.nombre, emp.primerApellido, emp.segundoApellido]
+                    .filter(Boolean)
+                    .join(' ')
+                    .trim(),
+                nombre: emp.nombre,
+                primerApellido: emp.primerApellido,
+                segundoApellido: emp.segundoApellido,
+                correo: emp.correo,
+                telefonoMovil: emp.telefonoMovil,
+                puesto: emp.CatPuestos?.NombrePuesto ?? null,
+                idPuesto: emp.idPuesto,
+                tieneUsuario: Boolean(emp.idUsuario),
+                fechaIngreso: emp.fechaIngreso,
+                activo: emp.activo,
+            })),
+        };
+    }
+
     // -----------------------------------------------------------------------------
     // HELPERS 
     // -----------------------------------------------------------------------------
@@ -1285,7 +1459,7 @@ export class LocationsService {
                     resultado.procesadas++;
 
                     try {
-                        const coordenadas = await this.geocodeAddress(
+                        const coordenadas = await this.googleMapsService.geocodeAddress(
                             site.Calle,
                             site.NoExterior,
                             site.NoInterior,
@@ -1359,82 +1533,5 @@ export class LocationsService {
                 'Ocurrió un error al regularizar las coordenadas de las ubicaciones.',
             );
         }
-    }
-
-    private async geocodeAddress(
-        calle: string | null,
-        numeroExterior: string | null,
-        numeroInterior: string | null,
-        colonia: string | null,
-        codigoPostal: string | null,
-        municipio: string | null,
-        estado: string | null,
-        pais: string | null = 'México',
-    ): Promise<{ latitud: number; longitud: number } | null> {
-
-        // Validar que tengamos información suficiente.
-        if (!calle?.trim() || !municipio?.trim() || !estado?.trim()) {
-            return null;
-        }
-
-        const address = [
-            calle.trim(),
-            numeroExterior?.trim() ? `No. ${numeroExterior.trim()}` : '',
-            numeroInterior?.trim() ? `Interior ${numeroInterior.trim()}` : '',
-            colonia?.trim(),
-            codigoPostal?.trim(),
-            municipio.trim(),
-            estado.trim(),
-            pais?.trim() || 'México',
-        ]
-            .filter(Boolean)
-            .join(', ');
-
-        const apiKey = process.env.GOOGLE_MAPS_API_KEY;
-
-        if (!apiKey) {
-            throw new Error('No está configurada GOOGLE_MAPS_API_KEY.');
-        }
-
-        const params = new URLSearchParams({
-            address,
-            key: apiKey,
-            region: 'mx',
-            language: 'es',
-            components: 'country:MX',
-        });
-
-        const response = await fetch(
-            `https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`,
-            {
-                signal: AbortSignal.timeout(10000),
-            },
-        );
-
-        if (!response.ok) {
-            throw new Error(`Error HTTP de Google Geocoding: ${response.status}`);
-        }
-
-        const data = await response.json() as GoogleGeocodingResponse;
-
-        if (data.status === 'ZERO_RESULTS') {
-            return null;
-        }
-
-        if (data.status !== 'OK' || !data.results.length) {
-            throw new Error(
-                `Google Geocoding: ${data.status} - ${data.error_message || 'Error desconocido'}`,
-            );
-        }
-
-        const bestResult =
-            data.results.find(result => result.types.includes('street_address')) ||
-            data.results.find(result => result.types.includes('premise')) ||
-            data.results[0];
-
-        return {
-            latitud: bestResult.geometry.location.lat,
-            longitud: bestResult.geometry.location.lng,
-        };
     }
 }
