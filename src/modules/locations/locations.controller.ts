@@ -33,10 +33,13 @@ export class LocationsController {
         @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
         @Query('search') search?: string,
         @Query('operatingUnitId') operatingUnitId?: string,
+        @Query('patronalRecordId') patronalRecordId?: string,
+        @Query('status') status?: string,
     ) {
         const querySearch = search || '';
         const unitId = operatingUnitId ? Number(operatingUnitId) : null;
-        return this.locationsService.findAll(companyId, page, querySearch, limit, user, unitId);
+        const patronalId = patronalRecordId ? Number(patronalRecordId) : null;
+        return this.locationsService.findAll(companyId, page, querySearch, limit, user, unitId, patronalId, status,);
     }
 
     // Exporta a Excel todas las ubicaciones que cumplan los filtros (sin paginar)
@@ -84,6 +87,22 @@ export class LocationsController {
         @Param('locationId', ParseIntPipe) locationId: number,
     ) {
         return this.locationsService.getLocationSchedules(companyId, locationId, activeUser);
+    }
+
+    // Obtiene los empleados que pertenecen a una ubicación específica
+    @Get(':locationId/employees')
+    @ApiOperation({ summary: 'Get employees by location ID', description: SWAGGER_AUTH_DESCRIPTION })
+    @ApiResponse({ status: 200, description: 'Location employees obtained successfully' })
+    @ApiResponse({ status: 404, description: 'Location not found' })
+    @ApiResponse({ status: 401, description: 'Unauthorized: Token is missing or invalid' })
+    async getLocationEmployees(
+        @GetActiveUser() user: ActiveUserDto,
+        @Param('companyId', ParseIntPipe) companyId: number,
+        @Param('locationId', ParseIntPipe) locationId: number,
+        @Query('search') search?: string,
+        @Query('status') status?: string,
+    ) {
+        return this.locationsService.getLocationEmployees(companyId, locationId, user, search, status);
     }
 
     // Descarga una plantilla masiva de ubicaciones, registros patronales y unidades operativas

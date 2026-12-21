@@ -5,6 +5,7 @@ import { PaginatedLogbookResponseDto, LogbookItemDto } from './dto/logbook-respo
 import { Prisma } from 'generated/prisma/client';
 import { ExcelColumn, ExcelExportService } from 'src/common/services/excel-export.service';
 import { urlEvidencia } from 'src/modules/attendance/utils/evidencia-url.util';
+import { GoogleMapsService } from 'src/common/services/google-maps/google-maps.service';
 
 // Zona horaria del negocio (CDMX, sin horario de verano desde 2022)
 const TZ_NEGOCIO = 'America/Mexico_City';
@@ -35,6 +36,7 @@ export class LogbookService {
     constructor(
         private readonly prisma: PrismaService,
         private readonly excelExportService: ExcelExportService,
+        private readonly googleMapsService: GoogleMapsService,
     ) { }
 
     /**
@@ -273,10 +275,36 @@ export class LogbookService {
         }
     }
 
+    private async resolveAddressesInChunks(
+        coords: Array<{ latitud: number; longitud: number }>,
+        chunkSize = 15,
+    ): Promise<Map<string, string>> {
+        const merged = new Map<string, string>();
+        if (!coords.length) return merged;
+
+        const uniqueMap = new Map<string, { latitud: number; longitud: number }>();
+        for (const c of coords) {
+            if (!Number.isFinite(c.latitud) || !Number.isFinite(c.longitud)) continue;
+            const key = `${c.latitud.toFixed(5)},${c.longitud.toFixed(5)}`;
+            if (!uniqueMap.has(key)) uniqueMap.set(key, c);
+        }
+
+        const uniqueCoords = Array.from(uniqueMap.values());
+        for (let i = 0; i < uniqueCoords.length; i += chunkSize) {
+            const batch = uniqueCoords.slice(i, i + chunkSize);
+            const batchResult = await this.googleMapsService.reverseGeocodeBatch(batch);
+            for (const [k, v] of batchResult.entries()) {
+                merged.set(k, v);
+            }
+        }
+
+        return merged;
+    }
+
     /**
-     * Exporta a Excel TODOS los registros que cumplan los filtros (sin paginar).
-     * Las fechas del filtro se interpretan en hora de México (días completos).
-     */
+    * Exporta a Excel TODOS los registros que cumplan los filtros (sin paginar).
+    * Las fechas del filtro se interpretan en hora de México (días completos).
+    */
     async exportLogbook(
         user: ActiveUserDto,
         companyId: number,
@@ -333,22 +361,67 @@ export class LogbookService {
         type RegistroExport = (typeof registros)[number];
         const fotos = await this.fotosDe(registros);
 
+        // 1. Nombres de sitios detectados en lote
+        const siteIds = Array.from(
+            new Set(
+                registros
+                    .map((r) => r.idSitioDetectado)
+                    .filter((id): id is number => id !== null && id !== undefined),
+            ),
+        );
+
+        let sitesMap = new Map<number, string>();
+        if (siteIds.length > 0) {
+            const sites = await this.prisma.catSites.findMany({
+                where: { idSite: { in: siteIds } },
+                select: { idSite: true, Descripcion: true },
+            });
+            sitesMap = new Map(
+                sites.map((s) => [s.idSite, s.Descripcion ?? `Sitio #${s.idSite}`]),
+            );
+        }
+
+        // 2. Coordenadas únicas -> dirección vía GoogleMapsService (en lotes para cuidar cuota/rate-limit)
+        const coords = registros
+            .filter((r) => r.latitud !== null && r.latitud !== undefined && r.longitud !== null && r.longitud !== undefined)
+            .map((r) => ({ latitud: Number(r.latitud), longitud: Number(r.longitud) }));
+
+        const addressMap = await this.resolveAddressesInChunks(coords, 15);
+
+        const resolveUbicacionExport = (r: RegistroExport): string => {
+            const tieneCoordenadas =
+                r.latitud !== null &&
+                r.latitud !== undefined &&
+                r.longitud !== null &&
+                r.longitud !== undefined;
+
+            if (tieneCoordenadas) {
+                const lat = Number(r.latitud);
+                const lng = Number(r.longitud);
+                const key = `${lat.toFixed(5)},${lng.toFixed(5)}`;
+                return addressMap.get(key) ?? `${lat}, ${lng}`;
+            }
+
+            if (r.idSitioDetectado) {
+                return sitesMap.get(r.idSitioDetectado) ?? `Sitio #${r.idSitioDetectado}`;
+            }
+
+            return r.nombreDispositivo ?? '';
+        };
+
         const formatFecha = (d: Date | null) =>
             d ? d.toLocaleDateString('es-MX', { timeZone: TZ_NEGOCIO, day: '2-digit', month: '2-digit', year: 'numeric' }) : '';
         const formatHora = (d: Date | null) =>
             d ? d.toLocaleTimeString('es-MX', { timeZone: TZ_NEGOCIO, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : '';
 
         const columns: ExcelColumn<RegistroExport>[] = [
-            {
-                header: 'Empleado', key: 'empleado', width: 34,
-                value: (r) => [r.Empleados?.nombre, r.Empleados?.primerApellido, r.Empleados?.segundoApellido].filter(Boolean).join(' '),
-            },
+            { header: 'Empleado', key: 'empleado', width: 34, value: (r) => [r.Empleados?.nombre, r.Empleados?.primerApellido, r.Empleados?.segundoApellido].filter(Boolean).join(' ') },
             { header: 'Número', key: 'numero', width: 12, value: (r) => r.Empleados?.numeroEmpleado },
             { header: 'Fecha', key: 'fecha', width: 14, value: (r) => formatFecha(r.fechaHoraRegistro) },
             { header: 'Hora', key: 'hora', width: 14, value: (r) => formatHora(r.fechaHoraRegistro) },
             { header: 'Tipo', key: 'tipo', width: 12, value: (r) => this.humanize(r.tipo) },
             { header: 'Canal', key: 'canal', width: 16, value: (r) => (r.canal ? CANAL_LABELS[r.canal] ?? this.humanize(r.canal) : '') },
-            { header: 'Ubicación', key: 'ubicacion', width: 28, value: (r) => this.resolveUbicacion(r) },
+            { header: 'Ubicación', key: 'ubicacion', width: 45, value: (r) => resolveUbicacionExport(r) },
             { header: 'Geocerca', key: 'geocerca', width: 16, value: (r) => this.humanize(r.resultadoGeocerca) },
             { header: 'Evidencia', key: 'evidencia', width: 12, value: (r) => (this.evidenciaDe(r, fotos).tieneFoto ? 'Sí' : 'No') },
             { header: 'Sync', key: 'sync', width: 12, value: (r) => this.resolveSyncLabel(r) },
@@ -356,6 +429,8 @@ export class LogbookService {
             { header: 'Kiosco', key: 'kiosco', width: 24, value: (r) => r.KioscosAsistencia?.nombre ?? '' },
             { header: 'Requiere revisión', key: 'revision', width: 18, value: (r) => (r.requiereRevision ? 'Sí' : 'No') },
             { header: 'Banderas', key: 'banderas', width: 24, value: (r) => banderasDe(r.banderasRevision)?.join(', ') ?? '' },
+            { header: 'Teléfono origen (IVR)', key: 'telefonoOrigen', width: 22, value: (r) => (r.canal === 'IVR' ? String(r.telefonoOrigen ?? '').trim() : '') },
+            { header: 'Teléfono destino (IVR)', key: 'telefonoDestino', width: 22, value: (r) => (r.canal === 'IVR' ? String(r.telefonoDestino ?? '').trim() : '') },
         ];
 
         return this.excelExportService.generate({
