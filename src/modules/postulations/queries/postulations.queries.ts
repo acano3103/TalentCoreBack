@@ -67,7 +67,26 @@ export async function createEmployee(
   },
   prisma: PrismaClient
 ) {
-  const { jwtService, frontUrl, nombre, apellido1, apellido2, curp, correo, telefono, numeroEmpleado, fechaIngreso, idPuesto, idUsuario, idCampania, idEmpresa, idTenant, idJefeInmediato, idSite, idModalidad } = data;
+  const {
+    jwtService,
+    frontUrl,
+    nombre,
+    apellido1,
+    apellido2,
+    curp,
+    correo,
+    telefono,
+    numeroEmpleado,
+    fechaIngreso,
+    idPuesto,
+    idUsuario,
+    idCampania,
+    idEmpresa,
+    idTenant,
+    idJefeInmediato,
+    idSite,
+    idModalidad,
+  } = data;
 
   return await prisma.$transaction(async (tx) => {
     let finalNumeroEmpleado = numeroEmpleado ? numeroEmpleado.trim() : null;
@@ -190,6 +209,46 @@ export async function createEmployee(
       SET uploadLink = ${uploadLink}, token = ${token}
       WHERE idEmpleado = ${idEmpleado};
     `;
+
+    // Asignar automáticamente permiso de asistencia en su sede principal (RelEmpleadosSites)
+    if (idSite && Number(idSite) > 0) {
+      const siteRows = await tx.$queryRaw<
+        { idSite: number; idEmpresa: number | null; TipoAsistencia: string | null }[]
+      >`
+        SELECT idSite, idEmpresa, TipoAsistencia
+        FROM CatSites
+        WHERE idSite = ${Number(idSite)}
+        LIMIT 1;
+      `;
+
+      const site = siteRows[0];
+      if (site) {
+        const empresaRel = site.idEmpresa ?? idEmpresa;
+        const metodoAsistencia = site.TipoAsistencia || 'IVR';
+
+        await tx.$executeRaw`
+          INSERT IGNORE INTO RelEmpleadosSites (
+            idTenant,
+            idEmpresa,
+            idEmpleado,
+            idSite,
+            EsPrincipal,
+            Activo,
+            FechaAsignacion,
+            MetodoAsistencia
+          ) VALUES (
+            ${idTenant},
+            ${empresaRel},
+            ${idEmpleado},
+            ${Number(idSite)},
+            1,
+            1,
+            NOW(),
+            ${metodoAsistencia}
+          );
+        `;
+      }
+    }
 
     return { idEmpleado, uploadLink };
   });
