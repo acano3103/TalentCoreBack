@@ -911,13 +911,52 @@ export class LocationsService {
         let createdRP = 0;
         let createdUO = 0;
         let createdSites = 0;
+        let skippedSites = 0;
+
+        const normalizeDescription = (value: string) =>
+            value
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/\s+/g, ' ')
+                .trim()
+                .toUpperCase();
+
+        const validAttendanceTypes = new Set<string>(Object.values(CatSites_TipoAsistencia));
+        const normalizeTipoAsistencia = (raw: string): CatSites_TipoAsistencia | null => {
+            if (!raw) return null;
+            const cleaned = raw
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/[\s-]+/g, '_')
+                .trim()
+                .toUpperCase();
+
+            if (cleaned === 'APP_MOVIL' || cleaned === 'APPMOVIL' || cleaned === 'MOVIL') {
+                return CatSites_TipoAsistencia.APP_MOVIL;
+            }
+            if (cleaned === 'BIOMETRICO' || cleaned === 'HUELLA' || cleaned === 'FACIAL') {
+                return CatSites_TipoAsistencia.BIOMETRICO;
+            }
+            if (cleaned === 'IVR' || cleaned === 'TELEFONIA_IVR' || cleaned === 'TELEFONIA') {
+                return CatSites_TipoAsistencia.IVR;
+            }
+            if (cleaned === 'NFC' || cleaned === 'TARJETA_NFC') {
+                return CatSites_TipoAsistencia.NFC;
+            }
+            if (cleaned === 'KIOSCO' || cleaned === 'TABLET') {
+                return CatSites_TipoAsistencia.KIOSCO;
+            }
+
+            return validAttendanceTypes.has(cleaned) ? (cleaned as CatSites_TipoAsistencia) : null;
+        };
 
         // Mapas para resolver referencias FK por texto
         const rpMap = new Map<string, number>(); // ClaveRP (uppercase) -> idRegistroPatronal
         const uoMap = new Map<string, number>(); // NombreUO (lowercase) -> idUnidadOperativa
+        const existingSiteNames = new Set<string>(); // Descripcion normalizada -> ya existe en CatSites
 
-        // Precargar registros, unidades y tipos de ubicación existentes
-        const [existingRPs, existingUOs, tiposUbicacion] = await Promise.all([
+        // Precargar registros, unidades, ubicaciones y tipos de ubicación existentes
+        const [existingRPs, existingUOs, existingSites, tiposUbicacion] = await Promise.all([
             this.prismaService.catRegistrosPatronales.findMany({
                 where: { idEmpresa: companyId, idTenant },
                 select: { idRegistroPatronal: true, RegistroPatronal: true },
@@ -925,6 +964,10 @@ export class LocationsService {
             this.prismaService.catUnidadesOperativas.findMany({
                 where: { idEmpresa: companyId, idTenant },
                 select: { idUnidadOperativa: true, Nombre: true },
+            }),
+            this.prismaService.catSites.findMany({
+                where: { idEmpresa: companyId, idTenant },
+                select: { Descripcion: true },
             }),
             this.prismaService.catTiposUbicacion.findMany({
                 where: { Activo: true },
@@ -934,6 +977,11 @@ export class LocationsService {
 
         existingRPs.forEach((rp) => rpMap.set(rp.RegistroPatronal.replace(/["'\s]/g, '').toUpperCase().trim(), rp.idRegistroPatronal));
         existingUOs.forEach((uo) => uoMap.set(uo.Nombre.toLowerCase().trim(), uo.idUnidadOperativa));
+        existingSites.forEach((site) => {
+            if (site.Descripcion) {
+                existingSiteNames.add(normalizeDescription(site.Descripcion));
+            }
+        });
 
         const tipoUbicacionMap = new Map<string, number>();
         tiposUbicacion.forEach((t) => {
@@ -1039,7 +1087,7 @@ export class LocationsService {
             const esPrincipal = row.getCell(3).text?.replace(/["']/g, '').trim().toUpperCase() === 'SI'; // Columna C
             const rawRP = row.getCell(4).text?.replace(/["'\s]/g, '').trim().toUpperCase();            // Columna D
             const rawUO = row.getCell(5).text?.replace(/["']/g, '').trim().toLowerCase();            // Columna E
-            let tipoAsistencia = row.getCell(6).text?.replace(/["']/g, '').trim().toUpperCase() as any; // Columna F
+            const rawTipoAsistencia = row.getCell(6).text?.replace(/["']/g, '').trim();               // Columna F
             const codigoPostal = row.getCell(7).text?.replace(/["']/g, '').trim();
             const estado = row.getCell(8).text?.replace(/["']/g, '').trim();
             const municipio = row.getCell(9).text?.replace(/["']/g, '').trim();
@@ -1059,11 +1107,22 @@ export class LocationsService {
                 continue;
             }
 
+            // Omitir duplicados por descripción (ya existentes en BD o repetidos en el mismo Excel)
+            const normalizedDesc = normalizeDescription(descripcion);
+            if (existingSiteNames.has(normalizedDesc)) {
+                skippedSites++;
+                errors.push({
+                    row: rowNumber,
+                    error: `[Ubicación ${descripcion}]: Omitida por duplicado (ya existe una ubicación con ese nombre).`,
+                });
+                continue;
+            }
+
             // Alerta defensiva si las columnas quedaron corridas
             if (rawRP === 'SI' || rawRP === 'NO') {
                 errors.push({
                     row: rowNumber,
-                    error: `[Ubicación ${descripcion}]: La columna de Registro Patronal tiene "${rawRP}". Verifica que esté alineado a partir del nuevo campo 'Tipo de Ubicación'.`
+                    error: `[Ubicación ${descripcion}]: La columna de Registro Patronal tiene "${rawRP}". Verifica que esté alineado a partir del nuevo campo 'Tipo de Ubicación'.`,
                 });
                 continue;
             }
@@ -1086,9 +1145,12 @@ export class LocationsService {
             // Resolver FK de Unidad Operativa
             const idUnidadOperativa = rawUO ? uoMap.get(rawUO) || null : null;
 
-            // Validar Tipo Asistencia
-            if (![CatSites_TipoAsistencia].includes(tipoAsistencia)) {
-                tipoAsistencia = null;
+            // Resolver y validar Tipo Asistencia
+            const tipoAsistencia = normalizeTipoAsistencia(rawTipoAsistencia);
+            if (rawTipoAsistencia && !tipoAsistencia) {
+                this.logger.warn(
+                    `Fila ${rowNumber} (${descripcion}): TipoAsistencia "${rawTipoAsistencia}" no reconocido; se guardará como null.`,
+                );
             }
 
             let coordenadas: any = null;
@@ -1153,6 +1215,7 @@ export class LocationsService {
                     }
                 });
 
+                existingSiteNames.add(normalizedDesc);
                 createdSites++;
             } catch (err: any) {
                 errors.push({
@@ -1164,10 +1227,10 @@ export class LocationsService {
 
         return {
             success: true,
-            message: `Carga completada: ${createdSites} ubicaciones, ${createdRP} registros patronales y ${createdUO} unidades operativas procesadas.`,
+            message: `Carga completada: ${createdSites} ubicaciones creadas (${skippedSites} omitidas por duplicado), ${createdRP} registros patronales y ${createdUO} unidades operativas procesadas.`,
             successCount: createdSites,
-            totalProcessed: createdSites + errors.length,
-            details: { createdSites, createdRP, createdUO },
+            totalProcessed: createdSites + skippedSites + errors.length,
+            details: { createdSites, skippedSites, createdRP, createdUO },
             errors,
         };
     }
