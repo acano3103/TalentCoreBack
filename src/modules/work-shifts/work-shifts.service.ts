@@ -306,7 +306,8 @@ export class WorkShiftsService {
             j.horaSalidaReal,
             j.minutosTrabajados,
             j.minutosRetardo,
-            j.estatusJornada
+            j.estatusJornada,
+            j.revisada
         FROM JornadasEmpleado j
         WHERE j.idEmpleado IN (${Prisma.join(employeeIds)})
             AND j.idTenant = ${user.idTenant}
@@ -496,6 +497,7 @@ export class WorkShiftsService {
                         let variant:
                             | 'cerrada'
                             | 'cierre_automatico'
+                            | 'cierre_manual'
                             | 'incompleta'
                             | 'falta'
                             | 'descanso' = 'cerrada';
@@ -504,8 +506,10 @@ export class WorkShiftsService {
                             jornadaDia.estatusJornada ===
                             'CIERRE_AUTOMATICO'
                         ) {
-                            displayTexto = `${displayTexto} auto`;
-                            variant = 'cierre_automatico';
+                            // revisada = 1 indica que RH lo cerró desde la validación manual
+                            const validada = Number(jornadaDia.revisada) === 1;
+                            displayTexto = `${displayTexto} ${validada ? 'validada' : 'auto'}`;
+                            variant = validada ? 'cierre_manual' : 'cierre_automatico';
                         } else if (
                             jornadaDia.estatusJornada === 'ABIERTA' ||
                             jornadaDia.estatusJornada === 'INCOMPLETA'
@@ -735,7 +739,7 @@ export class WorkShiftsService {
 
         const jornadas = await this.prisma.$queryRaw<any[]>`
             SELECT idJornada, idEmpleado, DATE_FORMAT(fecha, '%Y-%m-%d') as fecha,
-                   horaEntradaReal, horaSalidaReal, minutosTrabajados, minutosRetardo, estatusJornada
+                   horaEntradaReal, horaSalidaReal, minutosTrabajados, minutosRetardo, estatusJornada, revisada
             FROM JornadasEmpleado
             WHERE idEmpleado = ${empId} AND fecha >= ${fechaInicioStr} AND fecha <= ${fechaFinStr}
         `;
@@ -755,7 +759,11 @@ export class WorkShiftsService {
                 totalMinutosSemana += minutos;
                 let displayTexto = this.formatMinutosAHora(minutos);
                 let variant: string = 'cerrada';
-                if (jornadaDia.estatusJornada === 'CIERRE_AUTOMATICO') { displayTexto = `${displayTexto} auto`; variant = 'cierre_automatico'; }
+                if (jornadaDia.estatusJornada === 'CIERRE_AUTOMATICO') {
+                    const validada = Number(jornadaDia.revisada) === 1;
+                    displayTexto = `${displayTexto} ${validada ? 'validada' : 'auto'}`;
+                    variant = validada ? 'cierre_manual' : 'cierre_automatico';
+                }
                 else if (jornadaDia.estatusJornada === 'ABIERTA' || jornadaDia.estatusJornada === 'INCOMPLETA') { displayTexto = 'Sin salida'; variant = 'incompleta'; }
                 else if (jornadaDia.estatusJornada === 'FALTA') { displayTexto = 'Falta'; variant = 'falta'; }
 
@@ -962,6 +970,7 @@ export class WorkShiftsService {
                     horaEntradaTeorica: jornada.horaEntradaTeorica,
                     horaSalidaTeorica: jornada.horaSalidaTeorica,
                     minutosRetardo: jornada.minutosRetardo,
+                    revisada: jornada.revisada,
                 }
                 : null,
             marcajes,
