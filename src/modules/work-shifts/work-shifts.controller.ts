@@ -1,5 +1,6 @@
-import { Controller, DefaultValuePipe, Get, Param, ParseIntPipe, Query, UseGuards } from '@nestjs/common';
+import { Controller, DefaultValuePipe, Get, Param, ParseIntPipe, Patch, Query, UseGuards } from '@nestjs/common';
 import { WorkShiftsService } from './work-shifts.service';
+import { WorkShiftValidationService } from './work-shift-validation.service';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { GetActiveUser } from '../auth/decorators/active-user.decorator';
 import { ActiveUserDto } from '../auth/dto/active-user.dto';
@@ -10,7 +11,10 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 @UseGuards(JwtAuthGuard)
 @Controller('companies/:companyId/work-shifts')
 export class WorkShiftsController {
-  constructor(private readonly workShiftsService: WorkShiftsService) { }
+  constructor(
+    private readonly workShiftsService: WorkShiftsService,
+    private readonly validationService: WorkShiftValidationService,
+  ) { }
 
   // Regresa todos los turnos por dia paginados
   @Get()
@@ -44,6 +48,47 @@ export class WorkShiftsController {
     @Query('startDate') startDate?: string,
   ) {
     return this.workShiftsService.findMine(user, companyId, startDate);
+  }
+
+  // Jornadas con entrada y sin salida pendientes de validar
+  @Get('validation/pending')
+  @ApiOperation({ summary: 'Get work shifts pending validation', description: 'Returns past work shifts with clock-in and no clock-out, with the scheduled exit time.' })
+  @ApiResponse({ status: 200, description: 'Pending work shifts retrieved.' })
+  findPendingValidation(
+    @GetActiveUser() user: ActiveUserDto,
+    @Param('companyId', ParseIntPipe) companyId: number,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+    @Query('limit', new DefaultValuePipe(9), ParseIntPipe) limit: number,
+    @Query('search') search?: string,
+  ) {
+    return this.validationService.findPending(user, companyId, Math.max(page, 1), Math.min(Math.max(limit, 1), 100), search);
+  }
+
+  // Cierra la jornada con la hora de salida del horario del colaborador
+  @Patch('validation/:idJornada/close')
+  @ApiOperation({ summary: 'Close a work shift with the scheduled exit time' })
+  @ApiResponse({ status: 200, description: 'Work shift closed and recalculated.' })
+  @ApiResponse({ status: 400, description: 'No schedule for that day or invalid shift.' })
+  @ApiResponse({ status: 409, description: 'Work shift is no longer pending.' })
+  closeWithSchedule(
+    @GetActiveUser() user: ActiveUserDto,
+    @Param('companyId', ParseIntPipe) companyId: number,
+    @Param('idJornada', ParseIntPipe) idJornada: number,
+  ) {
+    return this.validationService.closeWithSchedule(user, companyId, idJornada);
+  }
+
+  // Marca la jornada como falta completa
+  @Patch('validation/:idJornada/absence')
+  @ApiOperation({ summary: 'Mark a work shift as absence' })
+  @ApiResponse({ status: 200, description: 'Work shift marked as absence.' })
+  @ApiResponse({ status: 409, description: 'Work shift is no longer pending.' })
+  markAbsence(
+    @GetActiveUser() user: ActiveUserDto,
+    @Param('companyId', ParseIntPipe) companyId: number,
+    @Param('idJornada', ParseIntPipe) idJornada: number,
+  ) {
+    return this.validationService.markAbsence(user, companyId, idJornada);
   }
 
   // Regresa el detalle de la jornada y los marcajes individuales del día para un empleado
