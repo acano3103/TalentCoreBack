@@ -32,6 +32,7 @@ export class LogbookController {
     @Query('search') search?: string,
     @Query('idSite') idSite?: string,
     @Query('idUnidadOperativa') idUnidadOperativa?: string,
+    @Query('idAttendanceSite') idAttendanceSite?: string,
     @Query('canal') canal?: string,
     @Query('incluirAnulados') incluirAnulados?: string,
   ) {
@@ -46,8 +47,10 @@ export class LogbookController {
       idUnidadOperativa,
       canal,
       incluirAnulados === 'true' || incluirAnulados === '1',
+      idAttendanceSite,
     );
   }
+
 
   // Exporta a Excel todos los registros que cumplan los filtros (sin paginar)
   @Get('export')
