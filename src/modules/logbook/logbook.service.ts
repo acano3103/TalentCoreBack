@@ -39,8 +39,9 @@ export class LogbookService {
         private readonly googleMapsService: GoogleMapsService,
     ) { }
 
+    // 2. LogbookService
     /**
-     * Construye el where común (tenant, empresa, unidad/ubicación, empleado activo y búsqueda).
+     * Construye el where común (tenant, empresa, unidad/ubicación, ubicación de asistencia, empleado activo y búsqueda).
      * Lo usan la tabla paginada y la exportación, para que ambas filtren igual.
      */
     private async buildWhere(
@@ -51,6 +52,7 @@ export class LogbookService {
         idUnidadOperativa?: string,
         canal?: string,
         incluirAnulados = false,
+        idAttendanceSite?: string,
     ): Promise<Prisma.RegistrosAsistenciaWhereInput> {
         // Filtro por ubicación / unidad operativa (idSite gana si vienen ambos)
         let siteFilter: number[] | undefined;
@@ -68,6 +70,12 @@ export class LogbookService {
             // Si la unidad no tiene ubicaciones, queda [] y no regresa registros
             siteFilter = sites.map((s) => Number(s.idSite));
         }
+
+        // Filtro por ubicación donde se marcó la asistencia (idSitioDetectado en RegistrosAsistencia)
+        const attendanceSiteId =
+            idAttendanceSite && !isNaN(Number(idAttendanceSite))
+                ? Number(idAttendanceSite)
+                : undefined;
 
         // Condiciones sobre el empleado: activo + ubicación + búsqueda (combinadas)
         const empleadoWhere: Prisma.EmpleadosWhereInput = {
@@ -95,7 +103,10 @@ export class LogbookService {
             idEmpresa: companyId,
             ...(user.idTenant && { idTenant: user.idTenant }),
             Empleados: { is: empleadoWhere },
-            ...(canalNormalizado ? { canal: canalNormalizado as Prisma.RegistrosAsistenciaWhereInput['canal'] } : {}),
+            ...(attendanceSiteId !== undefined && { idSitioDetectado: attendanceSiteId }),
+            ...(canalNormalizado
+                ? { canal: canalNormalizado as Prisma.RegistrosAsistenciaWhereInput['canal'] }
+                : {}),
             ...(!incluirAnulados ? { estatusProcesamiento: { not: 'ANULADO' as const } } : {}),
         };
     }
@@ -111,6 +122,7 @@ export class LogbookService {
         idUnidadOperativa?: string,
         canal?: string,
         incluirAnulados = false,
+        idAttendanceSite?: string,
     ): Promise<PaginatedLogbookResponseDto> {
         const skip = (page - 1) * limit;
 
@@ -122,6 +134,7 @@ export class LogbookService {
             idUnidadOperativa,
             canal,
             incluirAnulados,
+            idAttendanceSite,
         );
 
         if (startDate) {
@@ -169,14 +182,13 @@ export class LogbookService {
                 new Set(
                     registros
                         .map((r) => r.idSitioDetectado)
-                        .filter((id): id is number => id !== null && id !== undefined)
-                )
+                        .filter((id): id is number => id !== null && id !== undefined),
+                ),
             );
 
             // 2. Consultar en lote los nombres (Descripcion) desde CatSites
             let sitesMap = new Map<number, string>();
             if (siteIds.length > 0) {
-                // Nota: Cambia 'catSites' por el nombre del modelo exacto en tu schema.prisma (e.g. catSites o CatSites)
                 const sites = await this.prisma.catSites.findMany({
                     where: {
                         idSite: { in: siteIds },
@@ -188,7 +200,7 @@ export class LogbookService {
                 });
 
                 sitesMap = new Map(
-                    sites.map((s) => [s.idSite, s.Descripcion ?? `Sitio #${s.idSite}`])
+                    sites.map((s) => [s.idSite, s.Descripcion ?? `Sitio #${s.idSite}`]),
                 );
             }
 
@@ -201,12 +213,6 @@ export class LogbookService {
                     .filter(Boolean)
                     .join(' ');
 
-                // Prioridad: 
-                // 0) Coordenadas
-                // 1) Nombre del sitio si idSitioDetectado existe y se encuentra en CatSites
-                // 2) Fallback a 'Sitio #ID' si idSitioDetectado existe pero no se encontró en la BD
-                // 3) Nombre del dispositivo
-                // 4) null
                 const tieneCoordenadas =
                     reg.latitud !== null &&
                     reg.latitud !== undefined &&
@@ -218,8 +224,6 @@ export class LogbookService {
                     : reg.idSitioDetectado
                         ? (sitesMap.get(reg.idSitioDetectado) ?? `Sitio #${reg.idSitioDetectado}`)
                         : (reg.nombreDispositivo ?? null);
-
-                // si ubicacionDispositivo sigue null regresamos la latitud y longitud si aplica 
 
                 return {
                     idRegistro: reg.idRegistro.toString(),
@@ -274,6 +278,7 @@ export class LogbookService {
             throw error;
         }
     }
+
 
     private async resolveAddressesInChunks(
         coords: Array<{ latitud: number; longitud: number }>,
