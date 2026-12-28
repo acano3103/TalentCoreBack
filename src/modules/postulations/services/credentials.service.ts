@@ -39,9 +39,25 @@ export async function generateEmployeeAndLink(
     notify: (payload: any) => Promise<void>
 ) {
 
-    // Verificamos que el empleado no exista ya en db
-    const exists = await prisma.empleados.findFirst({ where: { curp: data.curp } });
-    if (exists) throw new BadRequestException(`El CURP ${data.curp} ya esta dado de alta con un empleado`);
+    // Validar que no exista un empleado ACTIVO con esa CURP en el tenant
+    // (si está inactivo en otra empresa, se permite crear el nuevo registro;
+    // el reingreso en la misma empresa ya se validó antes de llamar aquí)
+    const activeExists = await prisma.empleados.findFirst({
+        where: {
+            curp: data.curp,
+            idTenant: data.idTenant,
+            activo: true,
+        },
+        select: { idEmpleado: true, idEmpresa: true },
+    });
+
+    if (activeExists) {
+        throw new BadRequestException(
+            activeExists.idEmpresa === data.idEmpresa
+                ? `El CURP ${data.curp} ya está dado de alta y activo en esta empresa.`
+                : `El CURP ${data.curp} ya está activo en otra empresa; debe darse de baja primero.`,
+        );
+    }
 
     // Creamos al empleado en db y generamos su link para subir sus documentos e información
     const result = await createEmployee(data, prisma);

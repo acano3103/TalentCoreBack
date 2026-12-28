@@ -2281,27 +2281,51 @@ export class DigitalFilesService {
       throw new BadRequestException(`La CURP "${curpNormalizada}" no tiene un formato válido. Debe tener 18 caracteres.`);
     }
 
-    // Validar si ya existe un empleado con esta CURP en la empresa, pero inactivo (baja)
-    const empleadoExistente = await this.prisma.empleados.findFirst({
+    // 1) Misma empresa + inactivo -> debe ir por flujo de reingreso
+    const empleadoMismaEmpresa = await this.prisma.empleados.findFirst({
       where: {
         curp: curpNormalizada,
         idEmpresa: companyId,
         idTenant: activeUser.idTenant,
       },
-      select: {
-        idEmpleado: true,
-        activo: true,
-        nombre: true,
-        primerApellido: true,
-        segundoApellido: true,
-      },
+      select: { idEmpleado: true, activo: true },
     });
 
-    if (empleadoExistente && !empleadoExistente.activo) {
+    if (empleadoMismaEmpresa && !empleadoMismaEmpresa.activo) {
       throw new BadRequestException({
         code: 'INACTIVE_EMPLOYEE_EXISTS',
-        detail: { existingEmployeeId: empleadoExistente.idEmpleado },
+        detail: { existingEmployeeId: empleadoMismaEmpresa.idEmpleado },
         message: 'Ya existe un registro con esta CURP en la empresa, pero se encuentra inactivo. Debes procesarlo como un reingreso en lugar de un alta nueva.',
+      });
+    }
+
+    if (empleadoMismaEmpresa && empleadoMismaEmpresa.activo) {
+      throw new BadRequestException({
+        code: 'ACTIVE_EMPLOYEE_EXISTS_SAME_COMPANY',
+        detail: { existingEmployeeId: empleadoMismaEmpresa.idEmpleado },
+        message: 'Ya existe un empleado activo con esta CURP en esta empresa.',
+      });
+    }
+
+    // 2) Otra empresa + activo -> bloquear cambio sin baja previa
+    const activoEnOtraEmpresa = await this.prisma.empleados.findFirst({
+      where: {
+        curp: curpNormalizada,
+        idTenant: activeUser.idTenant,
+        activo: true,
+        NOT: { idEmpresa: companyId },
+      },
+      select: { idEmpleado: true, idEmpresa: true },
+    });
+
+    if (activoEnOtraEmpresa) {
+      throw new BadRequestException({
+        code: 'ACTIVE_EMPLOYEE_IN_OTHER_COMPANY',
+        detail: {
+          existingEmployeeId: activoEnOtraEmpresa.idEmpleado,
+          idEmpresa: activoEnOtraEmpresa.idEmpresa,
+        },
+        message: 'El empleado tiene un registro activo en otra empresa. Debes darle de baja ahí antes de darlo de alta aquí.',
       });
     }
 
