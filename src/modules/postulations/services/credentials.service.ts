@@ -38,7 +38,6 @@ export async function generateEmployeeAndLink(
     prisma: PrismaClient,
     notify: (payload: any) => Promise<void>
 ) {
-
     // Validar que no exista un empleado ACTIVO con esa CURP en el tenant
     // (si está inactivo en otra empresa, se permite crear el nuevo registro;
     // el reingreso en la misma empresa ya se validó antes de llamar aquí)
@@ -57,6 +56,25 @@ export async function generateEmployeeAndLink(
                 ? `El CURP ${data.curp} ya está dado de alta y activo en esta empresa.`
                 : `El CURP ${data.curp} ya está activo en otra empresa; debe darse de baja primero.`,
         );
+    }
+
+    // Validar que no exista un empleado ACTIVO con ese correo en la misma empresa
+    // (si el registro que lo tiene está inactivo/desactivado, se permite reutilizarlo)
+    const normalizedEmail = data.correo?.trim().toLowerCase();
+    if (normalizedEmail) {
+        const activeEmailExists = await prisma.empleados.findFirst({
+            where: {
+                correo: { equals: normalizedEmail },
+                idTenant: data.idTenant,
+                idEmpresa: data.idEmpresa,
+                activo: true,
+            },
+            select: { idEmpleado: true },
+        });
+
+        if (activeEmailExists) {
+            throw new BadRequestException(`El correo ${data.correo?.trim()} ya está dado de alta y activo en esta empresa.`);
+        }
     }
 
     // Creamos al empleado en db y generamos su link para subir sus documentos e información
@@ -187,13 +205,12 @@ export async function generateEmployeeAndLink(
         }
     }
 
-
     // Enviamos la notificación solamente si existe un correo electrónico
-    if (data.correo?.trim()) {
+    if (normalizedEmail) {
         await notify({
             userUuid: String(idEmpleado),
             notificationTypeCode: 'LINK_CREATED',
-            to: data.correo.trim(),
+            to: data.correo!.trim(),
             phone: data.telefono?.trim() || undefined,
             subject: '📎 Documentación requerida para tu postulación',
             context: {
