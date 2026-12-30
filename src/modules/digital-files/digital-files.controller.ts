@@ -27,14 +27,27 @@ export class DigitalFilesController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Page number' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Items per page' })
   @ApiQuery({ name: 'search', required: false, type: String, description: 'Search by name or RFC' })
+  @ApiQuery({ name: 'siteId', required: false, type: Number, description: 'Filter by location/site ID' })
+  @ApiQuery({ name: 'positionId', required: false, type: Number, description: 'Filter by position ID' })
+  @ApiQuery({ name: 'areaId', required: false, type: Number, description: 'Filter by area ID' })
   listExpedientes(
     @GetActiveUser() activeUser: ActiveUserDto,
     @Param('companyId', ParseIntPipe) companyId: number,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
     @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
     @Query('search') search?: string,
+    @Query('siteId', new ParseIntPipe({ optional: true })) siteId?: number,
+    @Query('positionId', new ParseIntPipe({ optional: true })) positionId?: number,
+    @Query('areaId', new ParseIntPipe({ optional: true })) areaId?: number,
   ) {
-    return this.digitalFilesService.listExpedientes(companyId, page, limit, search || '', activeUser);
+    return this.digitalFilesService.listExpedientes(
+      companyId,
+      page,
+      limit,
+      search || '',
+      activeUser,
+      { siteId, positionId, areaId },
+    );
   }
 
   // Endpoint para obtener el catálogo de estatus de documento

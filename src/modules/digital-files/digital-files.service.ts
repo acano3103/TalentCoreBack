@@ -47,15 +47,23 @@ export class DigitalFilesService {
     limit: number,
     search: string,
     user: ActiveUserDto,
+    filters?: { siteId?: number; positionId?: number; areaId?: number },
   ) {
     if (!user.idTenant) {
       throw new InternalServerErrorException('El usuario no tiene un tenant asignado.');
     }
 
-    const where = {
+    const siteId = filters?.siteId;
+    const positionId = filters?.positionId;
+    const areaId = filters?.areaId;
+
+    const where: any = {
       idEmpresa: companyId,
       idTenant: user.idTenant,
       activo: true,
+      ...(siteId ? { idSite: siteId } : {}),
+      ...(positionId ? { idPuesto: positionId } : {}),
+      ...(areaId ? { CatPuestos: { is: { idArea: areaId } } } : {}),
       ...(search
         ? {
           OR: [
@@ -72,7 +80,14 @@ export class DigitalFilesService {
     const [empleados, total] = await Promise.all([
       this.prisma.empleados.findMany({
         where,
-        include: { CatPuestos: { select: { NombrePuesto: true } } },
+        include: {
+          CatPuestos: {
+            select: {
+              NombrePuesto: true,
+              idArea: true,
+            },
+          },
+        },
         skip: (page - 1) * limit,
         take: limit,
         orderBy: { nombre: 'asc' },
@@ -127,8 +142,8 @@ export class DigitalFilesService {
       // Obtener documentos adicionales específicos de estos empleados usando raw query similar a getDocumentsByPosition
       this.prisma
         .$queryRaw<{ idEmpleado: number; idDocumento: number }[]>`
-        SELECT idEmpleado, idDocumento FROM DocumentosAdicionalesEmpleado WHERE idEmpleado IN (${idsEmpleado.join(',')});
-      `
+      SELECT idEmpleado, idDocumento FROM DocumentosAdicionalesEmpleado WHERE idEmpleado IN (${idsEmpleado.join(',')});
+    `
         .catch(() => [] as { idEmpleado: number; idDocumento: number }[]), // Fallback seguro por si la tabla cambia
     ]);
 
@@ -176,7 +191,6 @@ export class DigitalFilesService {
 
     // Mapear documentos adicionales por empleado
     const docsAdicionalesMap = new Map<number, Set<number>>();
-    // Nota: Si $queryRaw con IN en string da problemas según el conector, manejamos de forma segura los adicionales:
     const adicionalesSeguros = Array.isArray(documentosAdicionalesList)
       ? documentosAdicionalesList
       : [];
@@ -221,6 +235,7 @@ export class DigitalFilesService {
         site: e.idSite ? (siteMap.get(e.idSite) ?? null) : null,
         idPuesto: e.idPuesto,
         puesto: e.CatPuestos?.NombrePuesto ?? null,
+        idArea: e.CatPuestos?.idArea ?? null,
         estatusExpediente: expediente?.idEstatus ?? null,
         documentosProgreso: {
           subidos: subidosRequeridosCount,
